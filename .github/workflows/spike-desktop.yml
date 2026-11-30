@@ -59,13 +59,15 @@ jobs:
           sc.exe query fabriclink-service
       - name: Write test profile and credentials
         env:
-          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
-          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
-          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+          SPIKE_PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          SPIKE_USER: ${{ secrets.SPIKE_VPN_USER }}
+          SPIKE_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
         run: |
-          $d = "$env:RUNNER_TEMP\fl"; New-Item -ItemType Directory -Force $d | Out-Null
-          Set-Content -NoNewline "$d\profile.ovpn" ($env:PROFILE + "`n" + $env:PROFILE_CI_SUFFIX)
-          Set-Content -NoNewline "$d\creds.txt" ($env:VPN_USER + "`n" + $env:VPN_PASSWORD + "`n")
+          $d = Join-Path $env:RUNNER_TEMP 'fl'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          [IO.File]::WriteAllText((Join-Path $d 'profile.ovpn'), $env:SPIKE_PROFILE + "`n" + $env:PROFILE_CI_SUFFIX)
+          [IO.File]::WriteAllText((Join-Path $d 'creds.txt'), $env:SPIKE_USER + "`n" + $env:SPIKE_PASSWORD + "`n")
+          "profile bytes: $((Get-Item (Join-Path $d 'profile.ovpn')).Length)"
       - name: "A4: caller identity from the Tauri process"
         run: |
           $out = & spikes/desktop/bin/fabriclink-spike-ui.exe --spike-cmd whoami
