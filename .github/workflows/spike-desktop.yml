@@ -83,7 +83,7 @@ jobs:
           for ($i = 0; $i -lt 20 -and -not (Select-String -Quiet -Path "$d\out.txt" -Pattern 'exit=' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
           Get-Content "$d\out.txt"
           if (-not (Select-String -Quiet -Path "$d\out.txt" -Pattern 'Access is denied|forbidden')) { throw "LOCAL SERVICE was not rejected" }
-      - name: "A4: connect through the service with DCO"
+      - name: "A4: connect through the service (DCO first, TAP fallback)"
         run: |
           $ui = 'spikes/desktop/bin/fabriclink-spike-ui.exe'
           & $ui --spike-cmd connect "$env:RUNNER_TEMP\fl\profile.ovpn" "$env:RUNNER_TEMP\fl\creds.txt"
@@ -92,12 +92,13 @@ jobs:
             if ($s.state -in 'connected','exited') { break }; Start-Sleep 1
           }
           "state=$($s.state) dco=$($s.dco) owner=$($s.owner)"
-          $s.log | Select-String 'DCO|dco|Data Channel|Initialization|TUN|adapter|ERROR|AUTH' | Select-Object -First 25
+          $s.log | Select-String 'fabriclink:|DCO|dco|Data Channel|Initialization|TAP|tap-windows|ERROR|AUTH|compression' | Select-Object -First 30
           Get-NetAdapter | Format-Table Name, InterfaceDescription, Status -AutoSize
           $r = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 2
           "route to 1.1.1.1: interface=$($r[1].InterfaceAlias) source=$(($r[0].IPAddress -replace '\.\d+\.\d+$', '.x.x'))"
           "tcp 1.1.1.1:443 = $((Test-NetConnection 1.1.1.1 -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded)"
-          if ($s.state -ne 'connected' -or -not $s.dco) { throw "not connected over DCO" }
+          if ($s.state -ne 'connected') { throw "not connected" }
+          if ($r[1].InterfaceAlias -notlike 'OpenVPN*') { throw "1.1.1.1 is not routed through the tunnel adapter" }
       - name: "A4: disconnect"
         run: |
           $ui = 'spikes/desktop/bin/fabriclink-spike-ui.exe'

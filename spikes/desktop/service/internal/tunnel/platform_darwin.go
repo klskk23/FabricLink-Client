@@ -17,7 +17,7 @@ func openvpnPath() string {
 
 // command forces script-security 2 and installs the service's own DNS hooks
 // after --config, so profile values cannot override them.
-func command(profile, creds string) (*exec.Cmd, func() error, error) {
+func command(profile, creds string, _ bool) (*exec.Cmd, func() error, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, nil, err
