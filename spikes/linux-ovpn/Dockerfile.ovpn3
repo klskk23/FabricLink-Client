@@ -1,0 +1,21 @@
+# OpenVPN3 Core test client (ovpncli) for compatibility checks against real configs.
+FROM debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake git ca-certificates pkg-config \
+      libasio-dev libssl-dev liblz4-dev libxxhash-dev libcap-dev libjsoncpp-dev libgtest-dev libfmt-dev \
+    && rm -rf /var/lib/apt/lists/*
+ARG OVPN3_REF=master
+RUN git clone --depth 1 --branch ${OVPN3_REF} https://github.com/OpenVPN/openvpn3.git /src/openvpn3
+WORKDIR /src/openvpn3
+RUN git log -1 --format='openvpn3 %H %cd' > /ovpn3-version.txt && \
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && \
+    cmake --build build --target ovpncli -j"$(nproc)" && \
+    cp "$(find build -type f -name ovpncli -perm -u+x | head -1)" /usr/local/bin/ovpncli
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libssl3t64 liblz4-1 libxxhash0 libcap2 libjsoncpp26 libfmt10 iproute2 iputils-ping ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/bin/ovpncli /usr/local/bin/ovpncli
+COPY --from=build /ovpn3-version.txt /ovpn3-version.txt
+ENTRYPOINT ["/usr/local/bin/ovpncli"]

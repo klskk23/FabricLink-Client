@@ -1,0 +1,7 @@
+.secrets/
+*.env
+*.ovpn
+vpn-auth*
+build/
+node_modules/
+target/
