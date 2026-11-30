@@ -2,7 +2,6 @@ package ipc
 
 import (
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -35,12 +34,7 @@ func Listen(authz Authorizer, h Handler) error {
 		}
 		go func(conn net.Conn) {
 			defer conn.Close()
-			caller, err := identify(conn.(*net.UnixConn))
-			if err != nil {
-				log.Printf("identify: %v", err)
-				return
-			}
-			serveConn(conn, caller, authz, h)
+			serveConn(conn, func() (*Caller, error) { return identify(conn.(*net.UnixConn)) }, authz, h)
 		}(conn)
 	}
 }

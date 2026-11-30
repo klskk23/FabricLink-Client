@@ -13,15 +13,23 @@ type Handler func(c *Caller, r *Request) *Response
 // Authorizer decides whether an identified caller may use the service.
 type Authorizer func(c *Caller) error
 
-func serveConn(rw io.ReadWriter, caller *Caller, authz Authorizer, h Handler) {
+// serveConn reads the request before identifying the peer: Windows only allows
+// ImpersonateNamedPipeClient after data has been read from the pipe.
+func serveConn(rw io.ReadWriter, identify func() (*Caller, error), authz Authorizer, h Handler) {
 	enc := json.NewEncoder(rw)
+	line, err := bufio.NewReader(rw).ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return
+	}
+	caller, err := identify()
+	if err != nil {
+		log.Printf("identify: %v", err)
+		_ = enc.Encode(&Response{Error: "cannot identify caller"})
+		return
+	}
 	if err := authz(caller); err != nil {
 		log.Printf("rejected caller %+v: %v", *caller, err)
 		_ = enc.Encode(&Response{Error: "forbidden: " + err.Error(), Caller: caller})
-		return
-	}
-	line, err := bufio.NewReader(rw).ReadBytes('\n')
-	if err != nil && len(line) == 0 {
 		return
 	}
 	var req Request

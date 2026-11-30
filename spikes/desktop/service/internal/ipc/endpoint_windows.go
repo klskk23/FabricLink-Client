@@ -3,7 +3,6 @@ package ipc
 import (
 	"errors"
 	"fmt"
-	"log"
 	"runtime"
 	"unsafe"
 
@@ -68,12 +67,7 @@ func Listen(authz Authorizer, h Handler) error {
 		go func(hp windows.Handle) {
 			defer windows.CloseHandle(hp)
 			defer windows.DisconnectNamedPipe(hp)
-			caller, err := identify(hp)
-			if err != nil {
-				log.Printf("identify: %v", err)
-				return
-			}
-			serveConn(&pipeConn{hp}, caller, authz, h)
+			serveConn(&pipeConn{hp}, func() (*Caller, error) { return identify(hp) }, authz, h)
 		}(hp)
 	}
 }
