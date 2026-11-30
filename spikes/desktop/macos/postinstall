@@ -1,0 +1,6 @@
+#!/bin/bash
+plist=/Library/LaunchDaemons/com.fancywan.fabriclink.service.plist
+chown root:wheel "$plist"; chmod 0644 "$plist"
+launchctl bootout system/com.fancywan.fabriclink.service 2>/dev/null || true
+launchctl bootstrap system "$plist"
+exit 0

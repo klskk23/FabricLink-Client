@@ -1,0 +1,176 @@
+# M0 desktop spike (A4 Windows, A5 macOS). Manual only: private-repo minutes are limited.
+name: spike-desktop
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "windows, macos or both"
+        default: both
+        type: choice
+        options: [both, windows, macos]
+
+env:
+  OPENVPN_MSI_URL: https://swupdate.openvpn.net/community/releases/OpenVPN-2.7.0-I017-amd64.msi
+  OPENVPN_MSI_SHA256: ea933318c32c440334332e884d59f7f1676465be357d986205d3172a85c04f2c
+  # Keep the runner's own GitHub connection out of the tunnel; full-tunnel routing
+  # was already verified on Linux and Android. Only 1.1.1.1 is routed through the tunnel.
+  PROFILE_CI_SUFFIX: |
+    pull-filter ignore "redirect-gateway"
+    pull-filter ignore "block-outside-dns"
+    route 1.1.1.1 255.255.255.255
+
+jobs:
+  windows:
+    if: inputs.platforms != 'macos'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: spikes/desktop/service/go.mod, cache-dependency-path: spikes/desktop/service/go.sum }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: spikes/desktop/ui/src-tauri }
+      - name: Install official OpenVPN 2.7.0 (openvpn.exe + ovpn-dco driver)
+        run: |
+          Invoke-WebRequest $env:OPENVPN_MSI_URL -OutFile ovpn.msi
+          if ((Get-FileHash ovpn.msi -Algorithm SHA256).Hash -ne $env:OPENVPN_MSI_SHA256) { throw "MSI hash mismatch" }
+          $p = Start-Process msiexec -ArgumentList '/i','ovpn.msi','/qn','/norestart','/l*v','msi.log' -Wait -PassThru
+          "msiexec exit: $($p.ExitCode)"
+          & 'C:\Program Files\OpenVPN\bin\openvpn.exe' --version | Select-Object -First 1
+          pnputil /enum-drivers | Select-String -Context 0,6 'ovpn-dco' | Select-Object -First 1
+          Get-NetAdapter | Format-Table Name, InterfaceDescription, Status -AutoSize
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
+      - name: Build service, CLI and Tauri UI
+        run: |
+          cd spikes/desktop/service
+          go build -o ../bin/fabriclink-service.exe ./cmd/fabriclink-service
+          go build -o ../bin/flctl.exe ./cmd/flctl
+          cd ../ui/src-tauri
+          cargo build --release --features custom-protocol
+          Copy-Item target/release/fabriclink-spike-ui.exe ../../bin/
+      - name: Install and start the service (LocalSystem)
+        run: |
+          New-Item -ItemType Directory -Force 'C:\Program Files\FabricLink' | Out-Null
+          Copy-Item spikes/desktop/bin/fabriclink-service.exe 'C:\Program Files\FabricLink\'
+          sc.exe create fabriclink-service binPath= '"C:\Program Files\FabricLink\fabriclink-service.exe"' start= demand obj= LocalSystem
+          sc.exe start fabriclink-service
+          Start-Sleep 3
+          sc.exe query fabriclink-service
+      - name: Write test profile and credentials
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          $d = "$env:RUNNER_TEMP\fl"; New-Item -ItemType Directory -Force $d | Out-Null
+          Set-Content -NoNewline "$d\profile.ovpn" ($env:PROFILE + "`n" + $env:PROFILE_CI_SUFFIX)
+          Set-Content -NoNewline "$d\creds.txt" ($env:VPN_USER + "`n" + $env:VPN_PASSWORD + "`n")
+      - name: "A4: caller identity from the Tauri process"
+        run: |
+          $out = & spikes/desktop/bin/fabriclink-spike-ui.exe --spike-cmd whoami
+          $out
+          whoami /groups | Select-String 'INTERACTIVE|Mandatory Label'
+      - name: "A4: non-interactive caller (LOCAL SERVICE) is rejected"
+        run: |
+          $d = 'C:\ProgramData\fl-reject'; New-Item -ItemType Directory -Force $d | Out-Null
+          icacls $d /grant '*S-1-1-0:(OI)(CI)F' | Out-Null
+          Copy-Item spikes/desktop/bin/flctl.exe $d
+          schtasks /create /tn flreject /tr "cmd /c $d\flctl.exe whoami > $d\out.txt 2>&1 & echo exit=%errorlevel% >> $d\out.txt" /sc once /st 23:59 /ru 'NT AUTHORITY\LOCAL SERVICE' /f | Out-Null
+          schtasks /run /tn flreject | Out-Null
+          for ($i = 0; $i -lt 20 -and -not (Select-String -Quiet -Path "$d\out.txt" -Pattern 'exit=' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          Get-Content "$d\out.txt"
+          if (-not (Select-String -Quiet -Path "$d\out.txt" -Pattern 'Access is denied|forbidden')) { throw "LOCAL SERVICE was not rejected" }
+      - name: "A4: connect through the service with DCO"
+        run: |
+          $ui = 'spikes/desktop/bin/fabriclink-spike-ui.exe'
+          & $ui --spike-cmd connect "$env:RUNNER_TEMP\fl\profile.ovpn" "$env:RUNNER_TEMP\fl\creds.txt"
+          for ($i = 0; $i -lt 60; $i++) {
+            $s = & $ui --spike-cmd status | ConvertFrom-Json
+            if ($s.state -in 'connected','exited') { break }; Start-Sleep 1
+          }
+          "state=$($s.state) dco=$($s.dco) owner=$($s.owner)"
+          $s.log | Select-String 'DCO|dco|Data Channel|Initialization|TUN|adapter|ERROR|AUTH' | Select-Object -First 25
+          Get-NetAdapter | Format-Table Name, InterfaceDescription, Status -AutoSize
+          $r = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 2
+          "route to 1.1.1.1: interface=$($r[1].InterfaceAlias) source=$(($r[0].IPAddress -replace '\.\d+\.\d+$', '.x.x'))"
+          "tcp 1.1.1.1:443 = $((Test-NetConnection 1.1.1.1 -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded)"
+          if ($s.state -ne 'connected' -or -not $s.dco) { throw "not connected over DCO" }
+      - name: "A4: disconnect"
+        run: |
+          $ui = 'spikes/desktop/bin/fabriclink-spike-ui.exe'
+          & $ui --spike-cmd disconnect
+          for ($i = 0; $i -lt 30; $i++) { $s = & $ui --spike-cmd status | ConvertFrom-Json; if ($s.state -eq 'exited') { break }; Start-Sleep 1 }
+          "state=$($s.state)"; $s.log | Select-Object -Last 5
+          $r = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -Last 1
+          "route to 1.1.1.1 after: interface=$($r.InterfaceAlias)"
+      - name: Service log
+        if: always()
+        run: Get-Content C:\ProgramData\FabricLink\service.log -ErrorAction SilentlyContinue
+
+  macos:
+    if: ${{ !cancelled() && inputs.platforms != 'windows' }}
+    needs: windows
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: spikes/desktop/service/go.mod, cache-dependency-path: spikes/desktop/service/go.sum }
+      - name: Install OpenVPN (Homebrew, spike only)
+        run: brew install openvpn && "$(brew --prefix)/sbin/openvpn" --version | head -1 && sw_vers
+      - name: Build and install the ad-hoc signed pkg
+        run: |
+          cd spikes/desktop/service
+          go build -o ../bin/fabriclink-service ./cmd/fabriclink-service
+          go build -o ../bin/flctl ./cmd/flctl
+          codesign -s - -f ../bin/flctl
+          ../macos/build-pkg.sh ../bin/fabriclink-service "$(brew --prefix)/sbin/openvpn" ../bin/fabriclink-spike.pkg
+          sudo installer -pkg ../bin/fabriclink-spike.pkg -target /
+          for i in $(seq 1 10); do [ -S /var/run/fabriclink-service.sock ] && break; sleep 1; done
+          sudo launchctl print system/com.fancywan.fabriclink.service | grep -E 'state|pid' | head -3
+          ls -l /var/run/fabriclink-service.sock /dev/console
+      - name: "A5: caller identity (getpeereid) and rejection of another user"
+        run: |
+          id -un
+          spikes/desktop/bin/flctl whoami
+          set +e; sudo -u nobody spikes/desktop/bin/flctl whoami; rc=$?; set -e
+          echo "nobody exit=$rc"; [ $rc -eq 3 ] || { echo "nobody was not rejected"; exit 1; }
+      - name: "A5: connect over utun with tunnel DNS"
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          d=$RUNNER_TEMP/fl; mkdir -p $d
+          printf '%s\n%s' "$PROFILE" "$PROFILE_CI_SUFFIX" > $d/profile.ovpn
+          printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > $d/creds.txt
+          scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}' > $d/dns-before.txt
+          echo "dns before: $(sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/\1.x.x/' $d/dns-before.txt | tr '\n' ' ')"
+          spikes/desktop/bin/flctl connect $d/profile.ovpn $d/creds.txt
+          for i in $(seq 1 60); do st=$(spikes/desktop/bin/flctl status | python3 -c 'import json,sys;print(json.load(sys.stdin)["state"])'); [ "$st" = connected -o "$st" = exited ] && break; sleep 1; done
+          echo "state=$st"
+          sleep 2
+          spikes/desktop/bin/flctl status | python3 -c 'import json,sys; [print(l) for l in json.load(sys.stdin)["log"] if any(k in l for k in ("utun","DNS","Initialization","ERROR","AUTH","route"))]' | head -20
+          echo "route to 1.1.1.1: $(route -n get 1.1.1.1 | awk '/interface/{print $2}')"
+          scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}' > $d/dns-up.txt
+          echo "dns while connected: $(sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/\1.x.x/' $d/dns-up.txt | tr '\n' ' ')"
+          nc -z -G 5 1.1.1.1 443 && echo "tcp 1.1.1.1:443 ok"
+          sudo cat /var/log/fabriclink-dns.log
+          [ "$st" = connected ] || exit 1
+          route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "1.1.1.1 not via utun"; exit 1; }
+          ! cmp -s $d/dns-before.txt $d/dns-up.txt || { echo "DNS not switched"; exit 1; }
+      - name: "A5: disconnect restores DNS"
+        run: |
+          d=$RUNNER_TEMP/fl
+          spikes/desktop/bin/flctl disconnect
+          for i in $(seq 1 30); do st=$(spikes/desktop/bin/flctl status | python3 -c 'import json,sys;print(json.load(sys.stdin)["state"])'); [ "$st" = exited ] && break; sleep 1; done
+          sleep 2
+          scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}' > $d/dns-after.txt
+          echo "state=$st; dns after: $(sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/\1.x.x/' $d/dns-after.txt | tr '\n' ' ')"
+          echo "route to 1.1.1.1 after: $(route -n get 1.1.1.1 | awk '/interface/{print $2}')"
+          sudo cat /var/log/fabriclink-dns.log
+          cmp -s $d/dns-before.txt $d/dns-after.txt || { echo "DNS not restored"; exit 1; }
+      - name: Service log
+        if: always()
+        run: sudo tail -50 /var/log/fabriclink-service.log || true

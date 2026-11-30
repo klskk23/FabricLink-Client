@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>FabricLink spike</title></head>
+<body style="font-family:sans-serif">
+<h3>FabricLink desktop spike</h3>
+<button id="b">Ask service: whoami</button>
+<pre id="o"></pre>
+<script>
+document.getElementById("b").onclick = async () => {
+  const r = await window.__TAURI__.core.invoke("service_request", { cmd: "whoami" });
+  document.getElementById("o").textContent = r;
+};
+</script>
+</body></html>
