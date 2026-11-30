@@ -1,0 +1,5 @@
+{
+  "name": "fabriclink-ovpn3-jni",
+  "version-string": "0.0.0",
+  "dependencies": ["asio", "fmt", "lz4", "openssl"]
+}

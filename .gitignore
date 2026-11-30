@@ -5,3 +5,6 @@ vpn-auth*
 build/
 node_modules/
 target/
+.gradle/
+.kotlin/
+local.properties
