@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+/* Material 3 colour roles (tonal surfaces), light and dark following the
+   system. Components use them through the Tailwind colours below, e.g.
+   bg-surface-container or text-on-primary. */
+:root {
+  color-scheme: light;
+  --primary: #33618e;
+  --on-primary: #ffffff;
+  --primary-container: #d0e4ff;
+  --on-primary-container: #001d35;
+  --secondary-container: #d9e3f4;
+  --on-secondary-container: #121c28;
+  --surface: #f8f9ff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f1f3fa;
+  --surface-container: #ebeef4;
+  --surface-container-high: #e5e8ee;
+  --surface-container-highest: #e0e2e9;
+  --on-surface: #181c20;
+  --on-surface-variant: #42474e;
+  --outline: #72777f;
+  --outline-variant: #c2c7cf;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #410002;
+  --success: #1b6b3a;
+  --on-success: #ffffff;
+  --success-container: #b3f1c3;
+  --on-success-container: #00210d;
+  --warning: #7a5900;
+  --on-warning: #ffffff;
+  --warning-container: #ffdf9e;
+  --on-warning-container: #261a00;
+  --chart-down: #33618e;
+  --chart-up: #00796b;
+  --scrim: rgb(0 0 0 / 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --primary: #9fcafc;
+    --on-primary: #003258;
+    --primary-container: #194975;
+    --on-primary-container: #d0e4ff;
+    --secondary-container: #3c4758;
+    --on-secondary-container: #d9e3f4;
+    --surface: #101418;
+    --surface-container-lowest: #0b0e12;
+    --surface-container-low: #181c20;
+    --surface-container: #1c2024;
+    --surface-container-high: #272a2f;
+    --surface-container-highest: #32353a;
+    --on-surface: #e0e2e9;
+    --on-surface-variant: #c2c7cf;
+    --outline: #8c9199;
+    --outline-variant: #42474e;
+    --error: #ffb4ab;
+    --on-error: #690005;
+    --error-container: #93000a;
+    --on-error-container: #ffdad6;
+    --success: #87d7a0;
+    --on-success: #00391b;
+    --success-container: #005229;
+    --on-success-container: #b3f1c3;
+    --warning: #f2c048;
+    --on-warning: #402d00;
+    --warning-container: #5c4300;
+    --on-warning-container: #ffdf9e;
+    --chart-down: #9fcafc;
+    --chart-up: #5fd8c5;
+    --scrim: rgb(0 0 0 / 0.5);
+  }
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-surface: var(--surface);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-error: var(--error);
+  --color-on-error: var(--on-error);
+  --color-error-container: var(--error-container);
+  --color-on-error-container: var(--on-error-container);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-container: var(--success-container);
+  --color-on-success-container: var(--on-success-container);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-warning-container: var(--warning-container);
+  --color-on-warning-container: var(--on-warning-container);
+  --color-chart-down: var(--chart-down);
+  --color-chart-up: var(--chart-up);
+  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--surface);
+    color: var(--on-surface);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  #root {
+    min-width: 720px;
+    min-height: 520px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+}
+
+@layer components {
+  /* M3 state layer: a currentColor overlay on hover and press. */
+  .state-layer {
+    position: relative;
+    isolation: isolate;
+  }
+  .state-layer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 120ms ease;
+    pointer-events: none;
+    z-index: -1;
+  }
+  .state-layer:hover:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 0.08;
+  }
+  .state-layer:active:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 0.12;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

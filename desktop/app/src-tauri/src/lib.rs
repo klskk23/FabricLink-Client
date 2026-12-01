@@ -174,7 +174,11 @@ impl App {
 async fn emit_state(app: &AppHandle) {
     let a = app.state::<App>();
     let v = a.view().await;
-    tray::update(app, &v.status);
+    if v.service_up {
+        tray::update(app, &v.status);
+    } else {
+        tray::update(app, &json!({"state": "unavailable"}));
+    }
     let _ = app.emit("app://state", v);
 }
 
@@ -336,6 +340,10 @@ fn on_service_notice(handle: &AppHandle, n: Notice) {
                 *s = (up, err);
                 changed
             };
+            if !up {
+                // The last status is no longer confirmed.
+                tray::update(handle, &json!({"state": "unavailable"}));
+            }
             if changed {
                 let h = handle.clone();
                 tauri::async_runtime::spawn(async move { emit_state(&h).await });

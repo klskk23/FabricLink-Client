@@ -61,3 +61,42 @@ jobs:
           printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > "$d/creds.txt"
       - name: Integration test
         run: desktop/service/test/linux/run-local.sh "$RUNNER_TEMP/secrets/profile.ovpn" "$RUNNER_TEMP/secrets/creds.txt"
+
+  app:
+    name: app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app/src-tauri
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Rust tests
+        working-directory: desktop/app/src-tauri
+        run: cargo test --locked
+      - name: UI tests
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e

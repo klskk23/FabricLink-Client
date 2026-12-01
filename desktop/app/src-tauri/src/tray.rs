@@ -28,6 +28,7 @@ fn label(key: &str) -> &'static str {
         "disconnecting" => if zh { "正在断开…" } else { "Disconnecting…" },
         "failed" => if zh { "连接失败" } else { "Connection failed" },
         "in_use" => if zh { "其他用户正在使用" } else { "In use by another user" },
+        "unavailable" => if zh { "后台服务不可用" } else { "Service unavailable" },
         "connect" => if zh { "连接" } else { "Connect" },
         "disconnect" => if zh { "断开" } else { "Disconnect" },
         "show" => if zh { "打开 FabricLink" } else { "Open FabricLink" },
@@ -89,7 +90,7 @@ pub fn update(app: &AppHandle, status: &Value) {
     let text = if owner && !mine && state != "idle" && state != "failed" { label("in_use") } else { label(state) };
     let _ = items.status.set_text(text);
     let active = matches!(state, "connecting" | "connected" | "reconnecting");
-    let _ = items.connect.set_enabled(!active && state != "disconnecting");
+    let _ = items.connect.set_enabled(!active && !matches!(state, "disconnecting" | "unavailable"));
     let _ = items.disconnect.set_enabled(active && mine);
     if let Some(t) = app.tray_by_id(TRAY_ID) {
         let _ = t.set_tooltip(Some(format!("FabricLink – {text}")));
