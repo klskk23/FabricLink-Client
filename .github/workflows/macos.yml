@@ -1,0 +1,180 @@
+# macOS package: build (OpenVPN from source, universal binaries, ad-hoc
+# signatures) and an end-to-end test on a clean runner. Manual (the test
+# connects to the shared test node); while S4 is developed on m2 it also runs
+# on pushes that touch the desktop code, because workflow_dispatch needs the
+# workflow on the default branch.
+name: macos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [m2]
+    paths:
+      - .github/workflows/macos.yml
+      - desktop/macos/**
+      - desktop/app/**
+      - desktop/service/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/service/go.mod
+          cache-dependency-path: desktop/service/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app/src-tauri
+
+      - name: OpenVPN (cached by its pinned sources)
+        id: ovpn-cache
+        uses: actions/cache@v4
+        with:
+          path: desktop/macos/out/openvpn
+          key: openvpn-macos-${{ hashFiles('desktop/macos/openvpn-sources.pin', 'desktop/macos/build-openvpn.sh') }}
+      - name: Build OpenVPN from source
+        if: steps.ovpn-cache.outputs.cache-hit != 'true'
+        run: desktop/macos/build-openvpn.sh desktop/macos/out/openvpn
+      - run: |
+          lipo -info desktop/macos/out/openvpn/openvpn
+          desktop/macos/out/openvpn/openvpn --version | head -1 || true
+
+      - name: Service, flctl and DNS helper (universal)
+        working-directory: desktop/service
+        run: |
+          ver=$(python3 -c 'import json;print(json.load(open("../app/src-tauri/tauri.conf.json"))["version"])')
+          out=../macos/out/bin; mkdir -p $out
+          for cmd in fabriclink-service flctl; do
+            for arch in arm64 amd64; do
+              GOARCH=$arch go build -trimpath -ldflags "-s -w -X fabriclink/desktop/service/internal/service.Version=$ver" -o $out/$cmd-$arch ./cmd/$cmd
+            done
+            lipo -create -output $out/$cmd $out/$cmd-arm64 $out/$cmd-amd64 && rm $out/$cmd-arm64 $out/$cmd-amd64
+          done
+          if [ -f ../macos/helpers/dns_snapshot.swift ]; then
+            for t in arm64-apple-macos13 x86_64-apple-macos13; do
+              swiftc -O -target $t -o $out/snap-$t ../macos/helpers/dns_snapshot.swift
+            done
+            lipo -create -output $out/fabriclink-dns-snapshot $out/snap-*; rm $out/snap-*
+          fi
+          lipo -info $out/*
+
+      - name: App (universal)
+        working-directory: desktop/app
+        run: |
+          npm ci
+          npx tauri build --target universal-apple-darwin --config src-tauri/macos/bundle.conf.json
+          ls src-tauri/target/universal-apple-darwin/release/bundle/macos/
+
+      - name: Package
+        run: |
+          ver=$(python3 -c 'import json;print(json.load(open("desktop/app/src-tauri/tauri.conf.json"))["version"])')
+          desktop/macos/pkg/build-pkg.sh desktop/app/src-tauri/target/universal-apple-darwin/release/bundle/macos/FabricLink.app \
+            desktop/macos/out/bin desktop/macos/out/openvpn "$ver" "FabricLink-$ver.pkg"
+          pkgutil --payload-files "FabricLink-$ver.pkg" | grep -vE '\.app/Contents/(Resources|_CodeSignature)/' | head -40
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabriclink-macos
+          path: FabricLink-*.pkg
+          retention-days: 14
+
+  e2e:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      FL: /Library/FabricLink
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-macos
+      - name: Install
+        run: |
+          sudo installer -pkg FabricLink-*.pkg -target /
+          for i in $(seq 1 20); do [ -S /var/run/fabriclink-service.sock ] && break; sleep 1; done
+          sudo launchctl print system/com.fancywan.fabriclink.service | grep -E '^\s+(state|pid) =' | head -2
+          ls -la $FL /Applications/FabricLink.app/Contents/MacOS
+          for f in $FL/fabriclink-service $FL/flctl $FL/openvpn /Applications/FabricLink.app; do codesign --verify --strict "$f" && echo "signature ok: $f"; done
+          [ "$(stat -f %Su $FL/fabriclink-service)" = root ] || { echo "not root-owned"; exit 1; }
+          $FL/openvpn --version | head -1 || true
+
+      - name: Only FabricLink programs of the console user are accepted
+        run: |
+          $FL/flctl hello
+          cp $FL/flctl /tmp/flctl-copy
+          set +e
+          /tmp/flctl-copy status; rc1=$?
+          sudo -u nobody $FL/flctl status; rc2=$?
+          set -e
+          echo "copied flctl exit=$rc1, nobody exit=$rc2"
+          [ $rc1 = 3 ] && [ $rc2 = 3 ] || { echo "untrusted caller accepted"; exit 1; }
+
+      - name: Write test profile and credentials
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          d=$RUNNER_TEMP/fl; mkdir -p $d
+          printf '%s\n' "$PROFILE" | awk '$1=="remote"{print "::add-mask::" $2}'
+          # Keep the runner's own connection out of the tunnel; route one test address through it.
+          printf '%s\npull-filter ignore "redirect-gateway"\npull-filter ignore "block-outside-dns"\nroute 1.1.1.1 255.255.255.255\n' "$PROFILE" > $d/profile.ovpn
+          printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > $d/creds.txt
+
+      - name: Connect through the installed service
+        run: |
+          d=$RUNNER_TEMP/fl
+          $FL/flctl connect $d/profile.ovpn $d/creds.txt >/dev/null
+          $FL/flctl wait connected 90 >/dev/null || { $FL/flctl logs | tail -40 | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g'; exit 1; }
+          st=$($FL/flctl status)
+          echo "$st" | python3 -c 'import json,sys; s=json.load(sys.stdin); print("state=%s driver=%s interface=%s" % (s["state"], s.get("driver"), s.get("interface")))'
+          route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "1.1.1.1 not via utun"; exit 1; }
+          nc -z -G 5 1.1.1.1 443 || { echo "no TCP 443 through the tunnel"; exit 1; }
+          sleep 3
+          $FL/flctl status | python3 -c 'import json,sys; s=json.load(sys.stdin); print("rx_bytes=%d" % s["rx_bytes"]); sys.exit(0 if s["rx_bytes"] > 0 else 1)'
+          $FL/flctl disconnect >/dev/null
+          $FL/flctl wait idle 60 >/dev/null
+          ! route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "tunnel route left behind"; exit 1; }
+          ! pgrep -x openvpn || { echo "openvpn still running"; exit 1; }
+
+      - name: The app starts and reaches the service
+        run: |
+          app=$(ls /Applications/FabricLink.app/Contents/MacOS/ | head -1)
+          "/Applications/FabricLink.app/Contents/MacOS/$app" &
+          pid=$!
+          sleep 10
+          kill -0 $pid || { echo "app exited"; cat ~/Library/Logs/FabricLink/app.log 2>/dev/null; exit 1; }
+          grep -q "ipc: hello from .*(pid $pid)" /Library/Logs/FabricLink/service.log || { echo "app did not reach the service"; exit 1; }
+          echo "app running and connected to the service"
+          kill $pid
+
+      - name: Uninstall
+        run: |
+          sudo $FL/uninstall.sh
+          sleep 2
+          for p in $FL /Applications/FabricLink.app /Library/LaunchDaemons/com.fancywan.fabriclink.service.plist /var/run/fabriclink-service.sock; do
+            [ ! -e "$p" ] || { echo "left behind: $p"; exit 1; }
+          done
+          ! pgrep -x fabriclink-service || { echo "service still running"; exit 1; }
+          ! pkgutil --pkgs | grep -q com.fancywan.fabriclink || { echo "package receipt left"; exit 1; }
+          echo "uninstalled cleanly"
+
+      - name: Logs (masked)
+        if: failure()
+        run: |
+          sudo tail -60 /Library/Logs/FabricLink/service.log 2>/dev/null | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g; s/CN=[^ ,]+/CN=***/g' || true
+          cat ~/Library/Logs/FabricLink/app.log 2>/dev/null || true

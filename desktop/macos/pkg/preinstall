@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stop the running service (it disconnects and restores DNS) so its files can
+# be replaced.
+launchctl bootout system/com.fancywan.fabriclink.service 2>/dev/null || true
+exit 0

@@ -15,7 +15,7 @@ import (
 // that may control the service (decisions §8: check the caller's signature).
 var trustedPrefixes = []string{
 	"/Applications/FabricLink.app/Contents/MacOS/",
-	"/usr/local/libexec/fabriclink/",
+	"/Library/FabricLink/",
 }
 
 type verdict struct {
