@@ -73,7 +73,9 @@ async fn dial() -> std::io::Result<Box<dyn Stream>> {
     const PIPE: &str = r"\\.\pipe\fabriclink-service";
     const ERROR_PIPE_BUSY: i32 = 231;
     for _ in 0..20 {
-        match ClientOptions::new().open(PIPE) {
+        // SECURITY_IDENTIFICATION: the service reads our token to identify us.
+        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+        match ClientOptions::new().security_qos_flags(SECURITY_IDENTIFICATION).open(PIPE) {
             Ok(c) => return Ok(Box::new(c)),
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => tokio::time::sleep(Duration::from_millis(50)).await,
             Err(e) => return Err(e),

@@ -183,6 +183,10 @@ jobs:
           Start-Sleep 10
           if ($p.HasExited) { throw "app exited with $($p.ExitCode)" }
           "app running (pid $($p.Id))"
+          # The app identifies itself to the service over the named pipe.
+          $log = Get-Content "$env:ProgramData\FabricLink\logs\service.log" -Raw
+          if ($log -notmatch "ipc: hello from .*\(pid $($p.Id)\)") { throw "the app did not reach the service" }
+          "app connected to the service"
           Stop-Process -Id $p.Id -Force
 
       - name: Uninstall silently

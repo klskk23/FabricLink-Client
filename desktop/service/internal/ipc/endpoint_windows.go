@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"runtime"
@@ -89,10 +90,13 @@ func identify(c net.Conn) (*Caller, error) {
 	return caller, nil
 }
 
-// Dial connects to the service as a client.
+// Dial connects to the service as a client. The identification impersonation
+// level lets the service read the caller's token (go-winio's DialPipe uses
+// anonymous, which the service would reject).
 func Dial() (net.Conn, error) {
-	timeout := 5 * time.Second
-	c, err := winio.DialPipe(PipeName, &timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := winio.DialPipeAccessImpLevel(ctx, PipeName, windows.GENERIC_READ|windows.GENERIC_WRITE, winio.PipeImpLevelIdentification)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach the FabricLink service: %w", err)
 	}
