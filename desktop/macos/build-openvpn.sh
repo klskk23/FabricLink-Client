@@ -53,7 +53,9 @@ lipo -create -output "$out/openvpn" "$work/openvpn-arm64" "$work/openvpn-x86_64"
 lipo -info "$out/openvpn"
 
 # Only system libraries may be linked dynamically.
-if otool -L "$out/openvpn" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)'; then
+# (Library lines are indented; per-architecture headers are not.)
+otool -L "$out/openvpn"
+if otool -L "$out/openvpn" | grep -E '^\s' | grep -vE '^\s+(/usr/lib/|/System/Library/)'; then
   echo "unexpected dynamic libraries" >&2; exit 1
 fi
 
