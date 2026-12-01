@@ -54,14 +54,42 @@ jobs:
           lipo -info desktop/macos/out/openvpn/openvpn
           desktop/macos/out/openvpn/openvpn --version | head -1 || true
 
+      - name: Developer ID certificates (when configured)
+        env:
+          APP_P12: ${{ secrets.MACOS_DEVID_APP_P12_BASE64 }}
+          INSTALLER_P12: ${{ secrets.MACOS_DEVID_INSTALLER_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_DEVID_P12_PASSWORD }}
+        run: |
+          if [ -z "$APP_P12" ] || [ -z "$INSTALLER_P12" ]; then echo "no certificates: ad-hoc signatures"; exit 0; fi
+          kc="$RUNNER_TEMP/signing.keychain-db"; kcpass=$(openssl rand -hex 16)
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 7200 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          for p in APP_P12 INSTALLER_P12; do
+            printf '%s' "${!p}" | base64 --decode > "$RUNNER_TEMP/$p.p12"
+            security import "$RUNNER_TEMP/$p.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
+            rm "$RUNNER_TEMP/$p.p12"
+          done
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          app=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          inst=$(security find-identity -v "$kc" | sed -n 's/.*"\(Developer ID Installer: .*\)"/\1/p' | head -1)
+          echo "application identity: $app"; echo "installer identity: $inst"
+          [ -n "$app" ] && [ -n "$inst" ] || { echo "identities not found"; exit 1; }
+          { echo "FL_SIGN_APP=$app"; echo "FL_SIGN_INSTALLER=$inst"; } >> "$GITHUB_ENV"
+
       - name: Service, flctl and DNS helper (universal)
         working-directory: desktop/service
+        env:
+          # Built in only together with the certificates (ad-hoc builds would
+          # then reject every caller).
+          TEAM_ID: ${{ secrets.MACOS_DEVID_APP_P12_BASE64 != '' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           ver=$(python3 -c 'import json;print(json.load(open("../app/src-tauri/tauri.conf.json"))["version"])')
           out=../macos/out/bin; mkdir -p $out
           for cmd in fabriclink-service flctl; do
             for arch in arm64 amd64; do
-              GOARCH=$arch go build -trimpath -ldflags "-s -w -X fabriclink/desktop/service/internal/service.Version=$ver" -o $out/$cmd-$arch ./cmd/$cmd
+              GOARCH=$arch go build -trimpath -ldflags "-s -w -X fabriclink/desktop/service/internal/service.Version=$ver -X fabriclink/desktop/service/internal/service.TeamID=$TEAM_ID" -o $out/$cmd-$arch ./cmd/$cmd
             done
             lipo -create -output $out/$cmd $out/$cmd-arm64 $out/$cmd-amd64 && rm $out/$cmd-arm64 $out/$cmd-amd64
           done
@@ -81,7 +109,12 @@ jobs:
           FABRICLINK_UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
         run: |
           npm ci
-          npx tauri build --target universal-apple-darwin --config src-tauri/macos/bundle.conf.json
+          extra=()
+          if [ -n "${FL_SIGN_APP:-}" ]; then
+            printf '{"bundle":{"macOS":{"signingIdentity":"%s"}}}' "$FL_SIGN_APP" > "$RUNNER_TEMP/signing.conf.json"
+            extra=(--config "$RUNNER_TEMP/signing.conf.json")
+          fi
+          npx tauri build --target universal-apple-darwin --config src-tauri/macos/bundle.conf.json "${extra[@]}"
           ls src-tauri/target/universal-apple-darwin/release/bundle/macos/
 
       - name: Package
@@ -103,6 +136,7 @@ jobs:
     timeout-minutes: 30
     env:
       FL: /Library/FabricLink
+      TEAM_ID: ${{ secrets.MACOS_DEVID_APP_P12_BASE64 != '' && secrets.APPLE_TEAM_ID || '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -113,7 +147,14 @@ jobs:
           for i in $(seq 1 20); do [ -S /var/run/fabriclink-service.sock ] && break; sleep 1; done
           sudo launchctl print system/com.fancywan.fabriclink.service | grep -E '^\s+(state|pid) =' | head -2
           ls -la $FL /Applications/FabricLink.app/Contents/MacOS
-          for f in $FL/fabriclink-service $FL/flctl $FL/openvpn /Applications/FabricLink.app; do codesign --verify --strict "$f" && echo "signature ok: $f"; done
+          for f in $FL/fabriclink-service $FL/flctl $FL/openvpn /Applications/FabricLink.app; do
+            codesign --verify --strict "$f"
+            team=$(codesign -dv "$f" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+            echo "signature ok: $f (team ${team:-none})"
+            if [ -n "$TEAM_ID" ] && [ "$team" != "$TEAM_ID" ]; then echo "not signed by the team"; exit 1; fi
+          done
+          pkgutil --check-signature FabricLink-*.pkg | sed -n '1,4p'
+          if [ -n "$TEAM_ID" ]; then pkgutil --check-signature FabricLink-*.pkg | grep -q "Developer ID Installer" || { echo "pkg not signed"; exit 1; }; fi
           [ "$(stat -f %Su $FL/fabriclink-service)" = root ] || { echo "not root-owned"; exit 1; }
           [ -f $FL/licenses/THIRD-PARTY-NOTICES.txt ] || { echo "third-party notices missing"; exit 1; }
           $FL/openvpn --version | head -1 || true

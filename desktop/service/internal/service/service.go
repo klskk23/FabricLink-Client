@@ -44,6 +44,10 @@ import (
 // Version is set at build time.
 var Version = "dev"
 
+// TeamID is the Apple Developer Team ID the macOS package is signed with
+// (set at build time). When set, macOS callers must carry its signature.
+var TeamID = ""
+
 // Service is the IPC handler.
 type Service struct {
 	M *tunnel.Manager

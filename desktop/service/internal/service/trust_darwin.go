@@ -58,7 +58,12 @@ func trustProgram(exe string) error {
 	}
 	err = checkOwnership(exe)
 	if err == nil {
-		if out, cerr := exec.Command("/usr/bin/codesign", "--verify", "--strict", exe).CombinedOutput(); cerr != nil {
+		args := []string{"--verify", "--strict"}
+		if TeamID != "" {
+			// Developer ID signature of our team, not just any valid one.
+			args = append(args, "-R=anchor apple generic and certificate leaf[subject.OU] = \""+TeamID+"\"")
+		}
+		if out, cerr := exec.Command("/usr/bin/codesign", append(args, exe)...).CombinedOutput(); cerr != nil {
 			err = fmt.Errorf("%s: invalid code signature: %s", exe, strings.TrimSpace(string(out)))
 		}
 	}
