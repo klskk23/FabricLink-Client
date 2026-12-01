@@ -77,6 +77,20 @@ type Config struct {
 	Backoff func(n int) time.Duration
 	// StopTimeout bounds a graceful stop before the process is terminated.
 	StopTimeout time.Duration
+	// Hooks, when set, follow every OpenVPN launch (macOS DNS ownership).
+	Hooks LaunchHooks
+}
+
+// LaunchHooks add options to one OpenVPN launch and follow its process.
+type LaunchHooks interface {
+	// Prepare is called before the start with the resolved OpenVPN binary.
+	// The returned options are appended after the service's own (later
+	// OpenVPN options win); id identifies the launch in the other calls.
+	Prepare(openvpn string) (id string, args []string, err error)
+	// Started records the started process; on error it is stopped.
+	Started(id string, pid int) error
+	// Exited is called once the process has exited (or failed to start).
+	Exited(id string) error
 }
 
 // Manager owns the single tunnel.

@@ -3,6 +3,7 @@
 // named pipe (Windows) or Unix socket (macOS, Linux).
 //
 //	fabriclink-service serve    run in the foreground (launchd, tests)
+//	fabriclink-service dns-hook up|down <token>    (macOS; run by OpenVPN)
 //	fabriclink-service install | uninstall | stop    (Windows; used by the installer)
 //
 // On Windows the binary detects the service control manager and runs as the
@@ -17,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"fabriclink/desktop/service/internal/dnsmac"
 	"fabriclink/desktop/service/internal/ipc"
 	"fabriclink/desktop/service/internal/logbuf"
 	"fabriclink/desktop/service/internal/service"
@@ -24,6 +26,14 @@ import (
 )
 
 func main() {
+	// OpenVPN's DNS hook: handled before anything else and exits quickly.
+	if handled, err := dnsmac.HandleHook(os.Args[1:], os.Environ()); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
 		fmt.Println(service.Version)
 		return
@@ -56,9 +66,12 @@ func main() {
 
 // run serves until stop is closed, then stops any tunnel.
 func run(stop <-chan struct{}) error {
+	hooks, stopDNS := startDNS()
+	defer stopDNS() // runs after m.Shutdown below
 	m := tunnel.NewManager(tunnel.Config{
 		OpenVPN: os.Getenv("FABRICLINK_OPENVPN"),
 		Log:     logbuf.New(2000, func(e logbuf.Entry) { log.Print(e.Line) }),
+		Hooks:   hooks,
 	})
 	errc := make(chan error, 1)
 	go func() { errc <- ipc.Listen(service.Authorize, &service.Service{M: m}) }()

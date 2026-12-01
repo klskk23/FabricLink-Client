@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -70,6 +72,26 @@ func (m *Manager) launch(s *session) (o outcome) {
 	if s.noDCO {
 		args = append(args, "--disable-dco")
 	}
+	hooks, hookID := m.cfg.Hooks, ""
+	if hooks != nil {
+		bin, err := exec.LookPath(m.cfg.OpenVPN)
+		if err != nil {
+			o.startErr = fmt.Errorf("%w (%s)", errOpenVPNMissing, m.cfg.OpenVPN)
+			return
+		}
+		id, extra, err := hooks.Prepare(bin)
+		if err != nil {
+			o.startErr = err
+			return
+		}
+		hookID = id
+		defer func() {
+			if err := hooks.Exited(id); err != nil {
+				m.logf("%v", err)
+			}
+		}()
+		args = append(args, extra...)
+	}
 	p, err := startOpenVPN(m.cfg.OpenVPN, args)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -77,6 +99,15 @@ func (m *Manager) launch(s *session) (o outcome) {
 		}
 		o.startErr = err
 		return
+	}
+	if hooks != nil {
+		if err := hooks.Started(hookID, p.cmd.Process.Pid); err != nil {
+			p.kill()
+			go io.Copy(io.Discard, p.out) //nolint:errcheck // drain until the process exits
+			_ = p.wait()
+			o.startErr = err
+			return
+		}
 	}
 	if s.noDCO {
 		m.logf("starting OpenVPN without DCO")

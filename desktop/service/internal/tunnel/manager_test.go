@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -316,4 +317,90 @@ func TestTunnelInfo(t *testing.T) {
 		!slices.Equal(i.DNSServers, []string{"10.8.0.1"}) {
 		t.Fatalf("info: %+v", i)
 	}
+}
+
+// fakeHooks records the launch hook calls.
+type fakeHooks struct {
+	mu         sync.Mutex
+	calls      []string
+	startedErr error
+	exited     chan struct{}
+}
+
+func (h *fakeHooks) record(s string) {
+	h.mu.Lock()
+	h.calls = append(h.calls, s)
+	h.mu.Unlock()
+}
+
+func (h *fakeHooks) Prepare(openvpn string) (string, []string, error) {
+	h.record("prepare " + openvpn)
+	return "t1", []string{"--script-security", "2", "--route-up", "hook up t1"}, nil
+}
+
+func (h *fakeHooks) Started(id string, pid int) error {
+	h.record(fmt.Sprintf("started %s %t", id, pid > 0))
+	return h.startedErr
+}
+
+func (h *fakeHooks) Exited(id string) error {
+	h.record("exited " + id)
+	h.exited <- struct{}{}
+	return nil
+}
+
+func (h *fakeHooks) get() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.calls)
+}
+
+func TestLaunchHooks(t *testing.T) {
+	m, dir := newTestManager(t, "ok")
+	h := &fakeHooks{exited: make(chan struct{}, 4)}
+	m.cfg.Hooks = h
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	args := launches(t, dir)[0]
+	// The hooks' options come last so that their --script-security wins.
+	if n := len(args); n < 4 || !slices.Equal(args[n-4:], []string{"--script-security", "2", "--route-up", "hook up t1"}) ||
+		args[slices.Index(args, "--script-security")+1] != "1" {
+		t.Fatalf("args: %v", args)
+	}
+	if got := h.get(); !slices.Equal(got, []string{"prepare " + os.Args[0], "started t1 true"}) {
+		t.Fatalf("calls: %v", got)
+	}
+	m.Disconnect(alice, false)
+	select {
+	case <-h.exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("exit not reported")
+	}
+	waitState(t, m, Idle, nil)
+	if got := h.get(); len(got) != 3 || got[2] != "exited t1" {
+		t.Fatalf("calls: %v", got)
+	}
+}
+
+func TestLaunchHooksStartFailureStopsOpenVPN(t *testing.T) {
+	m, _ := newTestManager(t, "hang")
+	h := &fakeHooks{exited: make(chan struct{}, 4), startedErr: fmt.Errorf("journal unavailable")}
+	m.cfg.Hooks = h
+	connect(t, m, fakePass)
+	select {
+	case <-h.exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("exit not reported")
+	}
+	// The process was started, then killed (the "hang" fake ignores SIGTERM)
+	// and waited for before the launch was reported as exited.
+	if got := h.get(); !slices.Equal(got[1:], []string{"started t1 true", "exited t1"}) {
+		t.Fatalf("calls: %v", got)
+	}
+	st := waitState(t, m, Reconnecting, func(s Status) bool { return s.Error != nil })
+	if !strings.Contains(st.Error.Message, "journal unavailable") {
+		t.Fatalf("status: %+v", st)
+	}
+	m.Disconnect(alice, false)
+	waitState(t, m, Idle, nil)
 }

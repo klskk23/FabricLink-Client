@@ -138,6 +138,9 @@ jobs:
       - name: Connect through the installed service
         run: |
           d=$RUNNER_TEMP/fl
+          dns() { scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}'; }
+          masked() { sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/\1.x.x/' | tr '\n' ' '; }
+          dns > $d/dns-before.txt; echo "dns before: $(masked < $d/dns-before.txt)"
           $FL/flctl connect $d/profile.ovpn $d/creds.txt >/dev/null
           $FL/flctl wait connected 90 >/dev/null || { $FL/flctl logs | tail -40 | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g'; exit 1; }
           st=$($FL/flctl status)
@@ -146,10 +149,39 @@ jobs:
           nc -z -G 5 1.1.1.1 443 || { echo "no TCP 443 through the tunnel"; exit 1; }
           sleep 3
           $FL/flctl status | python3 -c 'import json,sys; s=json.load(sys.stdin); print("rx_bytes=%d" % s["rx_bytes"]); sys.exit(0 if s["rx_bytes"] > 0 else 1)'
+          # Pushed DNS is applied while connected.
+          dns > $d/dns-up.txt; echo "dns while connected: $(masked < $d/dns-up.txt)"
+          scutil <<< 'show State:/Network/Service/fabriclink/DNS' | grep -q ServerAddresses || { echo "no FabricLink DNS key"; exit 1; }
+          ! cmp -s $d/dns-before.txt $d/dns-up.txt || { echo "DNS not switched"; exit 1; }
           $FL/flctl disconnect >/dev/null
           $FL/flctl wait idle 60 >/dev/null
+          sleep 2
+          dns > $d/dns-after.txt; echo "dns after: $(masked < $d/dns-after.txt)"
+          cmp -s $d/dns-before.txt $d/dns-after.txt || { echo "DNS not restored"; exit 1; }
           ! route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "tunnel route left behind"; exit 1; }
           ! pgrep -x openvpn || { echo "openvpn still running"; exit 1; }
+
+      - name: Recovery after the service is killed while connected
+        run: |
+          d=$RUNNER_TEMP/fl
+          dns() { scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}'; }
+          $FL/flctl connect $d/profile.ovpn $d/creds.txt >/dev/null
+          $FL/flctl wait connected 90 >/dev/null
+          old=$(pgrep -x fabriclink-service)
+          sudo kill -9 $old
+          # launchd restarts the service; it reclaims the journal: stops the
+          # orphaned OpenVPN and restores DNS.
+          for i in $(seq 1 30); do
+            new=$(pgrep -x fabriclink-service || true)
+            if [ -n "$new" ] && [ "$new" != "$old" ] && ! pgrep -x openvpn >/dev/null && cmp -s $d/dns-before.txt <(dns); then break; fi
+            sleep 1
+          done
+          echo "service pid $old -> ${new:-none}; openvpn running: $(pgrep -x openvpn >/dev/null && echo yes || echo no)"
+          [ -n "$new" ] && [ "$new" != "$old" ] || { echo "service not restarted"; exit 1; }
+          ! pgrep -x openvpn >/dev/null || { echo "orphaned openvpn left"; exit 1; }
+          cmp -s $d/dns-before.txt <(dns) || { echo "DNS not restored after the crash"; exit 1; }
+          ! route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "tunnel route left after the crash"; exit 1; }
+          echo "recovered"
 
       - name: The app starts and reaches the service
         run: |
