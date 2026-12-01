@@ -1,4 +1,5 @@
 # Release build: Windows and macOS installers (each tested on a clean runner),
+# the Android APK,
 # update signatures and the update manifest. Nothing is published: download the
 # "fabriclink-release" artifact and upload its files to the update host by hand
 # (latest.json, the installers and their .sig files, SHA256SUMS, BUILD-INFO.txt).
@@ -7,6 +8,8 @@
 #   FABRICLINK_DEFAULT_SERVER  client API address built into the app
 #   FABRICLINK_UPDATE_URL      address of latest.json; the installers are
 #                              expected next to it
+# Android signing (repository secrets, required for the android job):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
 name: release
 
 on:
@@ -23,8 +26,75 @@ jobs:
     uses: ./.github/workflows/macos.yml
     secrets: inherit
 
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: android
+    env:
+      NDK_VERSION: 27.2.12479018
+      # SHA-256 of the release signing certificate; a different keystore fails the build.
+      ANDROID_CERT_SHA256: 9cdc17c97accd4a474126827deb39479114b0d45c8714245e61fcf928998f4b6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;$NDK_VERSION" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - name: OpenVPN3 Core JNI (cached by its build inputs)
+        id: ovpn3
+        uses: actions/cache@v4
+        with:
+          path: android/ovpn3/out
+          key: ovpn3-${{ env.NDK_VERSION }}-${{ hashFiles('android/ovpn3/build.sh', 'android/ovpn3/CMakeLists.txt', 'android/ovpn3/vcpkg.json') }}
+      - name: Build OpenVPN3 Core JNI
+        if: steps.ovpn3.outputs.cache-hit != 'true'
+        run: |
+          baseline=$(python3 -c 'import json;print(json.load(open("ovpn3/vcpkg.json"))["builtin-baseline"])')
+          git clone -q https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q "$baseline"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics >/dev/null
+          VCPKG_ROOT="$RUNNER_TEMP/vcpkg" ovpn3/build.sh
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Signed release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FABRICLINK_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FABRICLINK_UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          export FABRICLINK_VERSION=$(python3 -c 'import json;print(json.load(open("../desktop/app/src-tauri/tauri.conf.json"))["version"])')
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          rm -f "$ANDROID_KEYSTORE_FILE"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/FabricLink-$FABRICLINK_VERSION.apk"
+          digest=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "out/FabricLink-$FABRICLINK_VERSION.apk" | sed -n 's/.*V2 Signer.*SHA-256 digest: //p' | head -1)
+          [ "$digest" = "$ANDROID_CERT_SHA256" ] || { echo "::error::APK signed with an unexpected certificate"; exit 1; }
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabriclink-android
+          path: android/out/*.apk
+      # R8 mapping for decoding crash reports; kept with the run, not published.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabriclink-android-mapping
+          path: android/app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
+
   publish:
-    needs: [windows, macos]
+    needs: [windows, macos, android]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +111,10 @@ jobs:
         with:
           name: fabriclink-macos
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-android
+          path: release
       - name: Sign for the updater and write latest.json
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -50,12 +124,12 @@ jobs:
         run: |
           cd release
           ver=$(python3 -c 'import json;print(json.load(open("../desktop/app/src-tauri/tauri.conf.json"))["version"])')
-          win=$(ls *-setup.exe); mac=$(ls *.pkg)
-          for f in "$win" "$mac"; do npx --yes @tauri-apps/cli@2 signer sign "$f" >/dev/null; done
+          win=$(ls *-setup.exe); mac=$(ls *.pkg); apk=$(ls *.apk)
+          for f in "$win" "$mac" "$apk"; do npx --yes @tauri-apps/cli@2 signer sign "$f" >/dev/null; done
           base="${UPDATE_URL%/*}"; [ -n "$UPDATE_URL" ] || base="https://updates.example.com/fabriclink"
-          python3 - "$ver" "$base" "$win" "$mac" <<'PY'
+          python3 - "$ver" "$base" "$win" "$mac" "$apk" <<'PY'
           import json, sys, datetime
-          ver, base, win, mac = sys.argv[1:]
+          ver, base, win, mac, apk = sys.argv[1:]
           sig = lambda f: open(f + ".sig").read().strip()
           json.dump({
               "version": ver,
@@ -64,10 +138,13 @@ jobs:
               "platforms": {
                   "windows-x86_64": {"url": f"{base}/{win}", "signature": sig(win)},
                   "darwin-universal": {"url": f"{base}/{mac}", "signature": sig(mac)},
+                  # One universal APK (arm64-v8a and x86_64).
+                  "android-arm64": {"url": f"{base}/{apk}", "signature": sig(apk)},
+                  "android-x86_64": {"url": f"{base}/{apk}", "signature": sig(apk)},
               },
           }, open("latest.json", "w"), indent=2)
           PY
-          sha256sum "$win" "$mac" > SHA256SUMS
+          sha256sum "$win" "$mac" "$apk" > SHA256SUMS
           {
             echo "FabricLink $ver"
             echo "commit: $GITHUB_SHA"

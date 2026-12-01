@@ -140,8 +140,8 @@ jobs:
       - run: cat ovpn3/out/VERSION && ls -la ovpn3/out/jniLibs/*
 
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests and debug APK
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Unit tests, debug APK and (unsigned) minified release APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: fabriclink-android-debug
