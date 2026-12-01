@@ -35,4 +35,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    // Real org.json on the JVM (android.jar only has stubs) and an HTTPS test server.
+    testImplementation("org.json:json:20260814")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
 }
