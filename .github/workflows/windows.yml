@@ -10,7 +10,7 @@ on:
     branches: [m2]
     paths:
       - .github/workflows/windows.yml
-      - desktop/app/src-tauri/windows/**
+      - desktop/app/**
       - desktop/service/**
 
 permissions:
@@ -205,8 +205,10 @@ jobs:
           if ($drivers -match 'ovpn-dco' -or $drivers -match 'TAP-Windows Provider') { throw "drivers left behind" }
           "uninstalled cleanly"
 
-      - name: Service log (masked)
+      - name: Service and app logs (masked)
         if: failure()
         run: |
+          $crash = "$env:LOCALAPPDATA\FabricLink\app.log"
+          if (Test-Path $crash) { "--- app crash log"; Get-Content $crash -Tail 20 }
           $log = "$env:ProgramData\FabricLink\logs\service.log"
           if (Test-Path $log) { Get-Content $log -Tail 60 | ForEach-Object { $_ -replace '\d+\.\d+\.\d+\.\d+', 'x.x.x.x' -replace 'CN=[^ ,]+', 'CN=***' } }

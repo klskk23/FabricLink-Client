@@ -85,10 +85,14 @@ async fn dial() -> std::io::Result<Box<dyn Stream>> {
 }
 
 impl ServiceClient {
+    pub fn new() -> Arc<ServiceClient> {
+        Arc::new(ServiceClient { tx: Mutex::new(None), pending: Mutex::new(HashMap::new()), seq: AtomicI64::new(0) })
+    }
+
     /// Starts the connection loop; `notify` receives availability and events.
-    pub fn start(notify: impl Fn(Notice) + Send + Sync + 'static) -> Arc<ServiceClient> {
-        let c = Arc::new(ServiceClient { tx: Mutex::new(None), pending: Mutex::new(HashMap::new()), seq: AtomicI64::new(0) });
-        let me = c.clone();
+    /// Call once the app state that `notify` uses is in place.
+    pub fn start(self: &Arc<Self>, notify: impl Fn(Notice) + Send + Sync + 'static) {
+        let me = self.clone();
         let notify = Arc::new(notify);
         tauri::async_runtime::spawn(async move {
             // The app deduplicates repeated "unavailable" notices.
@@ -101,7 +105,6 @@ impl ServiceClient {
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         });
-        c
     }
 
     /// Runs one connection until it ends; returns why it ended.

@@ -331,7 +331,7 @@ async fn logout(handle: AppHandle, app: State<'_, App>) -> Result<()> {
 // ---- setup ----------------------------------------------------------------
 
 fn on_service_notice(handle: &AppHandle, n: Notice) {
-    let a = handle.state::<App>();
+    let Some(a) = handle.try_state::<App>() else { return };
     match n {
         Notice::Available(up, err) => {
             let changed = {
@@ -387,8 +387,35 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// Where the app writes crash reports (release builds have no console).
+fn crash_log_path() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("FabricLink"));
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join("Library/Logs/FabricLink"));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let base = std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/state/fabriclink"));
+    base.map(|d| d.join("app.log"))
+}
+
+/// Appends panics to the crash log before the process aborts.
+fn install_panic_log() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(path) = crash_log_path() {
+            use std::io::Write;
+            let _ = std::fs::create_dir_all(path.parent().unwrap());
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let _ = writeln!(f, "{} panic: {info}", store::now());
+            }
+        }
+        prev(info);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_log();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_autostart::init(
@@ -404,18 +431,20 @@ pub fn run() {
                 // Development/testing override of the server address.
                 store.settings.server = Some(s);
             }
-            let h = handle.clone();
-            let svc = ServiceClient::start(move |n| on_service_notice(&h, n));
+            let svc = ServiceClient::new();
             app.manage(App {
                 store: Mutex::new(store),
                 http: api::client(None),
-                service: svc,
+                service: svc.clone(),
                 service_state: std::sync::Mutex::new((false, None)),
                 status: std::sync::Mutex::new(json!({"state": "idle"})),
                 pending: Mutex::new(None),
                 refresh_error: std::sync::Mutex::new(None),
             });
             tray::create(&handle)?;
+            // Only now: notices use the managed App state and the tray.
+            let h = handle.clone();
+            svc.start(move |n| on_service_notice(&h, n));
 
             // Periodic refresh (also right away).
             let h = handle.clone();
