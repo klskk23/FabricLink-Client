@@ -19,10 +19,12 @@ import com.fancywan.fabriclink.api.AppError
 import com.fancywan.fabriclink.api.Profiles
 import com.fancywan.fabriclink.state.AppRepository
 import com.fancywan.fabriclink.state.FakeApi
+import com.fancywan.fabriclink.state.FakeDiagnostics
 import com.fancywan.fabriclink.state.FakeTunnel
 import com.fancywan.fabriclink.state.MemoryCredentials
 import com.fancywan.fabriclink.state.apiNode
 import com.fancywan.fabriclink.store.SettingsStore
+import com.fancywan.fabriclink.tunnel.LogBuffer
 import com.fancywan.fabriclink.tunnel.TunnelError
 import com.fancywan.fabriclink.tunnel.TunnelState
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +69,7 @@ class AppUiTest {
             r.onboardEnterprise(ent)
             r.onboardCredentials("alice", "pw1")
         }
-        compose.setContent { FabricLinkApp(r, VpnPreparer { consent }) }
+        compose.setContent { FabricLinkApp(r, VpnPreparer { consent }, FakeDiagnostics(), LogBuffer()) }
         return r
     }
 

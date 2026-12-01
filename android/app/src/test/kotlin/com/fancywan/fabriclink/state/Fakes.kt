@@ -4,12 +4,20 @@ import com.fancywan.fabriclink.api.AppError
 import com.fancywan.fabriclink.api.Node
 import com.fancywan.fabriclink.api.Profiles
 import com.fancywan.fabriclink.api.ProfilesApi
+import com.fancywan.fabriclink.diag.Diagnostics
+import com.fancywan.fabriclink.diag.DnsRequest
+import com.fancywan.fabriclink.diag.DnsResponse
+import com.fancywan.fabriclink.diag.PingRequest
+import com.fancywan.fabriclink.diag.RunEvent
+import com.fancywan.fabriclink.diag.TraceRequest
 import com.fancywan.fabriclink.store.CredentialStore
 import com.fancywan.fabriclink.tunnel.ConnectRequest
 import com.fancywan.fabriclink.tunnel.TunnelError
 import com.fancywan.fabriclink.tunnel.TunnelState
 import com.fancywan.fabriclink.tunnel.TunnelStatus
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import java.util.concurrent.CopyOnWriteArrayList
 
 fun apiNode(id: String, name: String = id.uppercase()) = Node(id, name, "openvpn", "client\nremote $id.example.invalid 1194\n", "t")
@@ -68,5 +76,30 @@ class FakeTunnel : TunnelControl {
     fun set(state: TunnelState, error: TunnelError? = null) {
         status.value = status.value.copy(state = state, error = error, connectedAt = if (state == TunnelState.CONNECTED) 1L else null,
             tunnelIp = if (state == TunnelState.CONNECTED) "10.8.0.6" else null)
+    }
+}
+
+/** Diagnostics answering with what the test sets; records the requests. */
+class FakeDiagnostics : Diagnostics {
+    val dnsRequests = CopyOnWriteArrayList<DnsRequest>()
+    val pingRequests = CopyOnWriteArrayList<PingRequest>()
+    val traceRequests = CopyOnWriteArrayList<TraceRequest>()
+    @Volatile var dns: (DnsRequest) -> DnsResponse = { throw AppError("dns_error", "no answer set") }
+    @Volatile var ping: (PingRequest) -> Flow<RunEvent> = { emptyFlow() }
+    @Volatile var trace: (TraceRequest) -> Flow<RunEvent> = { emptyFlow() }
+
+    override suspend fun dns(req: DnsRequest): DnsResponse {
+        dnsRequests += req
+        return dns.invoke(req)
+    }
+
+    override fun ping(req: PingRequest): Flow<RunEvent> {
+        pingRequests += req
+        return ping.invoke(req)
+    }
+
+    override fun trace(req: TraceRequest): Flow<RunEvent> {
+        traceRequests += req
+        return trace.invoke(req)
     }
 }

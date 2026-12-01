@@ -9,8 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import com.fancywan.fabriclink.diag.AndroidPlatform
+import com.fancywan.fabriclink.diag.DiagnosticsEngine
 import com.fancywan.fabriclink.ui.FabricLinkApp
 import com.fancywan.fabriclink.ui.VpnPreparer
+import com.fancywan.fabriclink.vpn.VpnController
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -33,7 +36,8 @@ class MainActivity : ComponentActivity(), VpnPreparer {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val repository = (application as FabricApp).repository
-        setContent { FabricLinkApp(repository, this) }
+        val diagnostics = DiagnosticsEngine(AndroidPlatform(applicationContext))
+        setContent { FabricLinkApp(repository, this, diagnostics, VpnController.logs) }
     }
 
     /** Asks for the notification permission once (Android 13+), then for the VPN consent when needed. */

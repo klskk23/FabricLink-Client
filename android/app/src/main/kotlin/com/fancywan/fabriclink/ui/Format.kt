@@ -41,3 +41,16 @@ fun niceMax(v: Long): Long {
 /** The forbidden directive named in a `profile_rejected` message ("...: line 3: up (runs a program)"). */
 fun rejectedDirective(message: String): String =
     Regex(""":\s*line \d+:\s*(\S+)""").find(message)?.groupValues?.get(1) ?: message
+
+/** A round trip as the desktop shows it: "4.21 ms", "42.1 ms", "421 ms"; "–" when unknown. */
+fun formatMs(ms: Double?): String {
+    if (ms == null || !ms.isFinite()) return "–"
+    val digits = if (ms < 10) 2 else if (ms < 100) 1 else 0
+    return String.format(Locale.ROOT, "%.${digits}f ms", ms)
+}
+
+/** A loss percentage: "25", "33.3". */
+fun formatLoss(v: Double): String = if (v == floor(v)) v.toLong().toString() else String.format(Locale.ROOT, "%.1f", v)
+
+/** Local wall-clock time "14:03:27" of epoch milliseconds. */
+fun formatClock(millis: Long): String = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(java.util.Date(millis))

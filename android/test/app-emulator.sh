@@ -1,7 +1,9 @@
 #!/bin/bash
 # The app against a real server on the emulator (local only, not in CI):
 # onboarding, node list, connect, rates, wrong password and retry, disconnect
-# (instrumentation test RealServerFlowTest, Chinese UI), then always-on: the app
+# (instrumentation test RealServerFlowTest, Chinese UI); diagnostics (DNS, ping,
+# traceroute with their path labels), logs and settings while connected
+# (DiagnosticsFlowTest); then always-on: the app
 # process is killed, always-on VPN is set and the emulator rebooted; the system
 # must start the service and connect with the saved account.
 #
@@ -69,6 +71,14 @@ adb logcat -d -v raw -s FLAPP:I | tr -d '\r' | grep '^RESULT' | mask
 grep -E '^(OK|FAILURES|Tests run)' "$WORK/instr.out"
 check "instrumentation flow passed" grep -q '^OK (1 test)' "$WORK/instr.out"
 grep -q '^OK' "$WORK/instr.out" || grep -E 'Exception|Error|at com.fancywan' "$WORK/instr.out" | head -8 | mask
+echo "--- diagnostics, logs and settings (instrumentation)"
+adb logcat -c
+adb shell "am instrument -w -e enterprise '$ENTERPRISE' -e auth e2e-auth.txt -e class $PKG.DiagnosticsFlowTest $PKG.test/androidx.test.runner.AndroidJUnitRunner" \
+  | tr -d '\r' >"$WORK/instr2.out"
+adb logcat -d -v raw -s FLAPP:I | tr -d '\r' | grep '^RESULT' | mask
+grep -E '^(OK|FAILURES|Tests run)' "$WORK/instr2.out"
+check "diagnostics flow passed" grep -q '^OK (1 test)' "$WORK/instr2.out"
+grep -q '^OK' "$WORK/instr2.out" || grep -E 'Exception|Error|at com.fancywan' "$WORK/instr2.out" | head -8 | mask
 if [ -n "$SHOTS" ]; then
   mkdir -p "$SHOTS"
   adb pull /sdcard/Android/data/$PKG/files/shots/. "$SHOTS" >/dev/null && echo "screenshots: $(ls "$SHOTS" | tr '\n' ' ')"

@@ -121,6 +121,8 @@ class RealServerFlowTest {
         compose.onNodeWithTag("reenter-password").performClick()
         compose.onNodeWithTag("retry-password").performTextInput(password)
         compose.onNodeWithText(str(R.string.home_save_retry)).performScrollTo().performClick()
+        // The retry starts asynchronously: wait for it to leave the previous failure first.
+        compose.waitUntil(15_000) { app.repository.state.value.status.state != TunnelState.FAILED }
         waitState(TunnelState.CONNECTED, TunnelState.FAILED)
         log("RESULT retry state=${app.repository.state.value.status.state.wire}")
         assertEquals(TunnelState.CONNECTED, app.repository.state.value.status.state)

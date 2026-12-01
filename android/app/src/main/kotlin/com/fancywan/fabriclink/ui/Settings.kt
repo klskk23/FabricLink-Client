@@ -1,5 +1,10 @@
 package com.fancywan.fabriclink.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -10,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,26 +38,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fancywan.fabriclink.BuildConfig
 import com.fancywan.fabriclink.R
 import com.fancywan.fabriclink.state.AppModel
 import com.fancywan.fabriclink.tunnel.TunnelState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Account section (S3 adds the rest of the settings). */
+/** Account, connection (always-on in the system VPN settings), language and version. */
 @Composable
 fun SettingsScreen(model: AppModel, modifier: Modifier = Modifier) {
     val state by model.state.collectAsState()
     var switching by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
     val live = state.nodes.count { !it.offline }
+    val context = LocalContext.current
 
     Page(R.string.nav_settings, modifier) {
         Card(
@@ -80,14 +93,62 @@ fun SettingsScreen(model: AppModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        SettingsCard(R.string.settings_connection) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { openVpnSettings(context) }
+                    .padding(vertical = 10.dp)
+                    .testTag("always-on"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.settings_always_on), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        SettingsCard(R.string.settings_language) {
+            Text(
+                stringResource(R.string.settings_language_value),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(vertical = 6.dp).testTag("language"),
+            )
+        }
+        SettingsCard(R.string.settings_about) {
+            InfoRow(stringResource(R.string.settings_version), "FabricLink ${BuildConfig.VERSION_NAME}", Modifier.testTag("version"))
+        }
     }
     if (switching) SwitchAccountDialog(model, state.username.orEmpty(), onClose = { switching = false })
     if (signingOut) SignOutDialog(model, onClose = { signingOut = false })
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SettingsCard(@StringRes title: Int, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.padding(2.dp))
+            content()
+        }
+    }
+}
+
+/** The system VPN settings, where always-on VPN is turned on (the general settings if there are none). */
+private fun openVpnSettings(context: Context) {
+    try {
+        context.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+    } catch (e: ActivityNotFoundException) {
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
         Spacer(Modifier.weight(1f))

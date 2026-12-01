@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,7 +35,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.fancywan.fabriclink.R
+import com.fancywan.fabriclink.diag.Diagnostics
 import com.fancywan.fabriclink.state.AppModel
+import com.fancywan.fabriclink.tunnel.LogBuffer
 
 /** The VPN consent (and, on first use, the notification permission); true when connecting may go ahead. */
 fun interface VpnPreparer {
@@ -49,18 +53,21 @@ private enum class Tab(@StringRes val label: Int, val icon: () -> ImageVector) {
 
 /** Onboarding until an account is saved, then the pages behind a bottom navigation. */
 @Composable
-fun FabricLinkApp(model: AppModel, vpn: VpnPreparer) {
+fun FabricLinkApp(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnostics, logs: LogBuffer) {
     val state by model.state.collectAsState()
     FabricTheme {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            if (!state.onboarded) OnboardingScreen(model) else MainScreen(model, vpn)
+            if (!state.onboarded) OnboardingScreen(model) else MainScreen(model, vpn, diagnostics, logs)
         }
     }
 }
 
 @Composable
-private fun MainScreen(model: AppModel, vpn: VpnPreparer) {
+private fun MainScreen(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnostics, logs: LogBuffer) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Kept while the main screen is shown, so a running test survives switching pages.
+    val scope = rememberCoroutineScope()
+    val diag = remember(diagnostics) { DiagnosticsState(diagnostics, scope) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         bottomBar = {
@@ -80,8 +87,8 @@ private fun MainScreen(model: AppModel, vpn: VpnPreparer) {
         val m = Modifier.padding(padding)
         when (Tab.entries[tab]) {
             Tab.Connection -> ConnectionScreen(model, vpn, m)
-            Tab.Diagnostics -> Page(R.string.nav_diagnostics, m) {}
-            Tab.Logs -> Page(R.string.nav_logs, m) {}
+            Tab.Diagnostics -> DiagnosticsScreen(diag, m)
+            Tab.Logs -> LogsScreen(logs, m)
             Tab.Settings -> SettingsScreen(model, m)
         }
     }

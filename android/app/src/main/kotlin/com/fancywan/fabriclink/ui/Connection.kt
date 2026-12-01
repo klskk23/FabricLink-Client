@@ -91,17 +91,6 @@ private fun rememberNow(periodMs: Long): Long = produceState(System.currentTimeM
 }.value
 
 @Composable
-private fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-    }
-}
-
-@Composable
 private fun StatusCard(model: AppModel, vpn: VpnPreparer, state: AppState) {
     val scope = rememberCoroutineScope()
     val st = state.status
