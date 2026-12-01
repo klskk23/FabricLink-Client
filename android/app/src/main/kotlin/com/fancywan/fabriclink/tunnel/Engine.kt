@@ -42,17 +42,7 @@ interface TunnelHost {
     fun vpnIsDefaultNetwork(): Boolean
 }
 
-/** The last connect request, used when the system starts the VPN by itself (always-on). */
-interface SavedConnection {
+/** The connection to start when the system starts the VPN by itself (always-on): the selected node and saved account. */
+fun interface SavedConnection {
     fun load(): ConnectRequest?
-    fun save(req: ConnectRequest)
-    fun clear()
-}
-
-/** Placeholder until credentials are stored in the Keystore (S2): survives only while the process lives. */
-class MemorySavedConnection : SavedConnection {
-    @Volatile private var req: ConnectRequest? = null
-    override fun load() = req
-    override fun save(req: ConnectRequest) { this.req = req }
-    override fun clear() { req = null }
 }

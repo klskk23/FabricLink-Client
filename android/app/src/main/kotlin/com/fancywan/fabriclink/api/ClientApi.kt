@@ -20,14 +20,20 @@ data class Node(val id: String, val name: String, val type: String, val config: 
 
 data class Profiles(val enterprise: String, val nodes: List<Node>, val migrationBaseUrl: String?)
 
+/** What the app needs from the client API (an interface so tests can replace it). */
+interface ProfilesApi {
+    fun fetchProfiles(base: String, enterprise: String): Profiles
+    fun fetchWithFallback(base: String, previous: String?, enterprise: String): Profiles
+}
+
 /**
  * Client API (api/openapi.yaml): POST {base}/client/v1/profiles.
  * TLS is verified against the system trust store; there is no way to skip it.
  * [socketFactory] is for tests only.
  */
-class ClientApi(private val socketFactory: SSLSocketFactory? = null) {
+class ClientApi(private val socketFactory: SSLSocketFactory? = null) : ProfilesApi {
 
-    fun fetchProfiles(base: String, enterprise: String): Profiles {
+    override fun fetchProfiles(base: String, enterprise: String): Profiles {
         val root = normalizeBase(base)
         val conn = try {
             URL("$root/client/v1/profiles").openConnection() as HttpsURLConnection
@@ -60,7 +66,7 @@ class ClientApi(private val socketFactory: SSLSocketFactory? = null) {
      * Fetches from [base]; when it cannot be reached at all (network error)
      * and a pre-migration address is known, tries that one instead.
      */
-    fun fetchWithFallback(base: String, previous: String?, enterprise: String): Profiles =
+    override fun fetchWithFallback(base: String, previous: String?, enterprise: String): Profiles =
         try {
             fetchProfiles(base, enterprise)
         } catch (e: AppError) {

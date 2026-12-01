@@ -9,4 +9,116 @@
     <string name="state_reconnecting">Reconnecting</string>
     <string name="state_disconnecting">Disconnecting</string>
     <string name="state_failed">Failed</string>
+
+    <string name="nav_connection">Connection</string>
+    <string name="nav_diagnostics">Diagnostics</string>
+    <string name="nav_logs">Logs</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="common_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="details">Details</string>
+    <string name="hide_details">Hide details</string>
+
+    <string name="onboarding_welcome">Welcome to FabricLink</string>
+    <string name="onboarding_step">Step %1$d of %2$d</string>
+    <string name="onboarding_enterprise_title">Enter your enterprise code</string>
+    <string name="onboarding_enterprise">Enterprise code</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_checking">Checking…</string>
+    <string name="onboarding_account_title">Sign in</string>
+    <plurals name="onboarding_summary">
+        <item quantity="one">%1$s · %2$d server</item>
+        <item quantity="other">%1$s · %2$d servers</item>
+    </plurals>
+    <string name="onboarding_finish">Done</string>
+    <string name="onboarding_saving">Saving…</string>
+
+    <string name="status_idle">Not connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected securely</string>
+    <string name="status_reconnecting">Reconnecting…</string>
+    <string name="status_attempt">Attempt %d</string>
+    <string name="status_disconnecting">Disconnecting…</string>
+    <string name="status_failed">Connection failed</string>
+
+    <string name="home_connect">Connect</string>
+    <string name="home_cancel">Cancel</string>
+    <string name="home_disconnect">Disconnect</string>
+    <string name="home_retry">Retry</string>
+    <string name="home_none_selected">No server selected</string>
+    <string name="home_duration">Duration</string>
+    <string name="home_tunnel_ip">Tunnel IP</string>
+    <string name="home_switch_to">Connect to %s</string>
+    <string name="home_reenter_password">Re-enter password</string>
+    <string name="home_password_prompt">Password for %s</string>
+    <string name="home_save_retry">Save and retry</string>
+    <string name="home_saving">Saving…</string>
+
+    <string name="traffic_down">Download</string>
+    <string name="traffic_up">Upload</string>
+    <string name="traffic_total">%s this session</string>
+    <string name="traffic_chart">Last 60 seconds</string>
+    <string name="traffic_scale">max %s</string>
+
+    <string name="servers_title">Servers</string>
+    <plurals name="servers_count">
+        <item quantity="one">%d server</item>
+        <item quantity="other">%d servers</item>
+    </plurals>
+    <string name="servers_refresh">Refresh server list</string>
+    <string name="servers_refreshing">Refreshing…</string>
+    <string name="servers_updated_at">Updated %s</string>
+    <string name="servers_updated_now">Updated just now</string>
+    <string name="servers_never">Not updated yet</string>
+    <string name="servers_refresh_failed">Couldn’t refresh the server list: %s</string>
+    <string name="servers_empty">No servers</string>
+    <string name="servers_current">Current</string>
+    <string name="servers_removed">Removed</string>
+
+    <string name="settings_account">Account</string>
+    <string name="settings_enterprise">Enterprise</string>
+    <string name="settings_username">Connection account</string>
+    <string name="settings_switch_account">Switch account</string>
+    <string name="settings_switch_title">Switch VPN account</string>
+    <string name="settings_switch_save">Save</string>
+    <string name="settings_switch_save_reconnect">Save and reconnect</string>
+    <string name="settings_switching">Switching…</string>
+    <string name="settings_sign_out">Sign out of enterprise</string>
+    <string name="settings_sign_out_title">Sign out of the enterprise?</string>
+    <string name="settings_sign_out_confirm">Disconnect and sign out</string>
+    <string name="settings_signing_out">Signing out…</string>
+
+    <string name="err_enterprise_not_found">No enterprise with this code. Check the code and try again.</string>
+    <string name="err_source_blocked">Too many attempts from this network. Try again in %d min.</string>
+    <string name="err_source_blocked_later">Too many attempts from this network. Try again later.</string>
+    <string name="err_tls_untrusted">The server’s certificate isn’t trusted. Check the device’s date and any proxy or security software, then try again.</string>
+    <string name="err_network_timeout">The server didn’t respond in time. Check your network and try again.</string>
+    <string name="err_network_unreachable">Can’t reach the server. Check your network connection.</string>
+    <string name="err_invalid_server">The server address isn’t a valid HTTPS address. Contact your administrator.</string>
+    <string name="err_invalid_response">The server sent an unexpected response. Try again later or contact your administrator.</string>
+    <string name="err_server_error">The enterprise service is unavailable right now. Try again later.</string>
+    <string name="err_not_onboarded">Sign in to your enterprise first.</string>
+    <string name="err_no_node">Choose a server first.</string>
+    <string name="err_node_offline">This server was removed by your administrator. Choose another one.</string>
+    <string name="err_no_credentials">No saved password for this account. Enter your password.</string>
+    <string name="err_keychain">Couldn’t access the system keystore.</string>
+    <string name="err_storage">Couldn’t save the settings on this device.</string>
+    <string name="err_invalid_enterprise">Enter an enterprise code.</string>
+    <string name="err_invalid_credentials">Enter the username and password.</string>
+    <string name="err_profile_rejected">The server configuration contains a directive that isn’t allowed (%s). Contact your administrator.</string>
+    <string name="err_auth_failed">The server rejected the username or password.</string>
+    <string name="err_unsupported_auth">The server asked for a sign-in method FabricLink doesn’t support. Contact your administrator.</string>
+    <string name="err_openvpn_options">The server configuration couldn’t be applied. Contact your administrator.</string>
+    <string name="err_openvpn_error">The VPN connection stopped with an error.</string>
+    <string name="err_connection_lost">The connection was lost.</string>
+    <string name="err_not_connected">The VPN isn’t connected.</string>
+    <string name="err_invalid_request">Invalid options.</string>
+    <string name="err_vpn_permission">The VPN permission wasn’t granted.</string>
+    <string name="err_internal">Something went wrong.</string>
+    <string name="err_unknown">Something went wrong: %s</string>
 </resources>

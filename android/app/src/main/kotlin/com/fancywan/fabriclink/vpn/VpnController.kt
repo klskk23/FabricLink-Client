@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.VpnService
 import com.fancywan.fabriclink.tunnel.ConnectRequest
 import com.fancywan.fabriclink.tunnel.LogBuffer
-import com.fancywan.fabriclink.tunnel.MemorySavedConnection
 import com.fancywan.fabriclink.tunnel.SavedConnection
 import com.fancywan.fabriclink.tunnel.TunnelError
 import com.fancywan.fabriclink.tunnel.TunnelManager
@@ -19,8 +18,8 @@ object VpnController {
     internal val manager = TunnelManager(logs)
     val status: StateFlow<TunnelStatus> get() = manager.status
 
-    /** Where the last request is kept for always-on starts; S2 replaces it with Keystore-backed storage. */
-    @Volatile var saved: SavedConnection = MemorySavedConnection()
+    /** What to connect when the system starts the service (always-on); set by the app at start-up. */
+    @Volatile var saved: SavedConnection = SavedConnection { null }
 
     @Volatile private var pending: ConnectRequest? = null
 
@@ -31,7 +30,6 @@ object VpnController {
     fun connect(context: Context, req: ConnectRequest): TunnelError? {
         validate(req)?.let { return it }
         if (VpnService.prepare(context) != null) return TunnelError("vpn_permission", "the VPN permission has not been granted")
-        saved.save(req)
         pending = req
         context.startForegroundService(Intent(context, FabricVpnService::class.java).setAction(FabricVpnService.ACTION_CONNECT))
         return null
