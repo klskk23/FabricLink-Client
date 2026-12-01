@@ -73,6 +73,7 @@ export const api = {
   onboardCredentials: (username: string, password: string) =>
     invoke<void>("onboard_credentials", { username, password }),
   updatePassword: (password: string) => invoke<void>("update_password", { password }),
+  switchAccount: (username: string, password: string) => invoke<void>("switch_account", { username, password }),
   refreshNodes: () => invoke<void>("refresh_nodes"),
   selectNode: (id: string) => invoke<void>("select_node", { id }),
   connect: (nodeId?: string) => invoke<unknown>("vpn_connect", nodeId ? { nodeId } : {}),

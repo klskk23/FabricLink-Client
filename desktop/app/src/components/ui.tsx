@@ -199,6 +199,7 @@ export function ConfirmDialog({
   busy,
   error,
   confirmVariant = "danger",
+  confirmDisabled,
   children,
 }: {
   open: boolean;
@@ -211,6 +212,7 @@ export function ConfirmDialog({
   busy?: boolean;
   error?: string;
   confirmVariant?: "danger" | "filled";
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -231,7 +233,7 @@ export function ConfirmDialog({
             <Button
               variant={confirmVariant}
               busy={busy}
-              disabled={busy}
+              disabled={busy || confirmDisabled}
               onClick={(e) => {
                 e.preventDefault();
                 onConfirm();

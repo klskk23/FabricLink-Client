@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LogOut, RefreshCw } from "lucide-react";
+import { Eye, EyeOff, LogOut, RefreshCw, UserRoundPen } from "lucide-react";
 import { api, toAppError } from "../bridge";
-import { Button, Card, CardTitle, ConfirmDialog, ErrorText, Switch } from "../components/ui";
+import { Button, Card, CardTitle, ConfirmDialog, ErrorText, IconButton, Switch, TextField } from "../components/ui";
 import { Page } from "../components/Page";
 import { UpdateDialog, describeUpdateError } from "../components/Update";
 import { describeError } from "../lib/errors";
@@ -15,6 +15,67 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-sm text-on-surface-variant">{label}</dt>
       <dd className="min-w-0 truncate text-right text-sm font-medium">{children}</dd>
     </div>
+  );
+}
+
+/**
+ * Switches the VPN account (username and password) without leaving the
+ * enterprise; a connected tunnel of this user is reconnected with it.
+ */
+function SwitchAccountDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const { view, status } = useAppState();
+  // Mounted on opening, so the fields start from the current account.
+  const [username, setUsername] = useState(view?.username ?? "");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<AppError | null>(null);
+  const reconnect = status.is_owner && ["connecting", "connected", "reconnecting"].includes(status.state);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.switchAccount(username.trim(), password);
+      setBusy(false);
+      onClose();
+    } catch (e) {
+      setError(toAppError(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && !busy && onClose()}
+      title={t("settings.switchTitle")}
+      description={reconnect ? `${t("settings.switchMessage")} ${t("settings.switchReconnect")}` : t("settings.switchMessage")}
+      confirmLabel={busy ? t("settings.switching") : reconnect ? t("settings.switchSaveReconnect") : t("settings.switchSave")}
+      cancelLabel={t("common.cancel")}
+      confirmVariant="filled"
+      busy={busy}
+      error={error ? describeError(t, error) : undefined}
+      confirmDisabled={!username.trim() || !password}
+      onConfirm={() => void save()}
+    >
+      <div className="mt-4 flex flex-col gap-4">
+        <TextField label={t("onboarding.username")} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy} />
+        <TextField
+          label={t("onboarding.password")}
+          type={show ? "text" : "password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          disabled={busy}
+          trailing={
+            <IconButton label={show ? t("onboarding.hidePassword") : t("onboarding.showPassword")} aria-pressed={show} onClick={() => setShow((v) => !v)}>
+              {show ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </IconButton>
+          }
+        />
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -117,6 +178,7 @@ export default function SettingsPage() {
     }
   };
 
+  const [switching, setSwitching] = useState(false);
   const live = view.nodes.filter((n) => !n.offline).length;
 
   return (
@@ -133,6 +195,13 @@ export default function SettingsPage() {
               </Row>
               <Row label={t("settings.username")}>{view.username}</Row>
             </dl>
+            <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
+              <p className="text-xs text-on-surface-variant">{t("settings.switchHint")}</p>
+              <Button variant="outlined" onClick={() => setSwitching(true)}>
+                <UserRoundPen aria-hidden="true" />
+                {t("settings.switchAccount")}
+              </Button>
+            </div>
             <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
               <p className="text-xs text-on-surface-variant">{t("settings.signOutHint")}</p>
               <Button variant="outlined" className="border-error text-error" onClick={() => setConfirm(true)}>
@@ -189,6 +258,8 @@ export default function SettingsPage() {
             </dl>
             <UpdateCheck />
           </Card>
+
+          {switching && <SwitchAccountDialog onClose={() => setSwitching(false)} />}
 
           <ConfirmDialog
             open={confirm}

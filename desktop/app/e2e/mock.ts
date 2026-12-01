@@ -410,6 +410,21 @@ export function installMock(config: MockConfig = {}): void {
       password = pw;
       return null;
     },
+    switch_account: async ({ username, password: pw }) => {
+      await later(50);
+      if (!String(username ?? "").trim() || !pw) fail("invalid_credentials", "enter the username and password");
+      const reconnect = view.status.is_owner && activeStates.includes(view.status.state);
+      if (reconnect) {
+        // Like the app: wait until the old session is gone, then reconnect.
+        await disconnect();
+        await later(250);
+      }
+      view.username = String(username).trim();
+      password = pw;
+      pushState();
+      if (reconnect) await connect(undefined);
+      return null;
+    },
     refresh_nodes: async () => {
       await later(150);
       if (cfg.refreshFails) {

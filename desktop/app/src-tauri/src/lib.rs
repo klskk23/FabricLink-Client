@@ -268,6 +268,57 @@ async fn update_password(app: State<'_, App>, password: String) -> Result<()> {
     .await)
 }
 
+/// Switches the VPN account (username and password) and keeps the
+/// enterprise and its nodes. A tunnel of ours is reconnected with the new
+/// account.
+#[tauri::command]
+async fn switch_account(handle: AppHandle, app: State<'_, App>, username: String, password: String) -> Result<()> {
+    logged("switch_account", async move {
+        let username = username.trim().to_string();
+        if username.is_empty() || password.is_empty() {
+            return Err(AppError::new("invalid_credentials", "enter the username and password"));
+        }
+        let (ent, old) = {
+            let st = app.store.lock().await;
+            let (Some(ent), Some(old)) = (st.settings.enterprise.clone(), st.settings.username.clone()) else {
+                return Err(AppError::new("not_onboarded", "sign in first"));
+            };
+            (ent, old)
+        };
+        let status = app.status.lock().unwrap().clone();
+        let state = status.get("state").and_then(Value::as_str).unwrap_or("idle").to_string();
+        let ours = status.get("is_owner").and_then(Value::as_bool).unwrap_or(false);
+        let reconnect = ours && matches!(state.as_str(), "connecting" | "connected" | "reconnecting");
+        if reconnect {
+            // The running session still uses the old account.
+            app.service.call("disconnect", Value::Null).await?;
+            for _ in 0..100 {
+                let st = app.status.lock().unwrap().get("state").and_then(Value::as_str).unwrap_or("idle").to_string();
+                if st == "idle" || st == "failed" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+        keychain::save(&ent, &username, &password)?;
+        if old != username {
+            let _ = keychain::delete(&ent, &old);
+        }
+        {
+            let mut st = app.store.lock().await;
+            st.settings.username = Some(username.clone());
+            st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        }
+        log::info!("VPN account switched to {username}");
+        emit_state(&handle).await;
+        if reconnect {
+            app.connect(None).await?;
+        }
+        Ok(())
+    }
+    .await)
+}
+
 #[tauri::command]
 async fn refresh_nodes(handle: AppHandle, app: State<'_, App>) -> Result<()> {
     logged("refresh_nodes", async move {
@@ -585,6 +636,7 @@ pub fn run() {
             onboard_enterprise,
             onboard_credentials,
             update_password,
+            switch_account,
             refresh_nodes,
             select_node,
             vpn_connect,
