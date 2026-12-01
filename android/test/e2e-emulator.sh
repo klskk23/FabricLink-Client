@@ -1,0 +1,149 @@
+#!/bin/bash
+# Emulator end-to-end test of the connection core against a real OpenVPN node.
+#
+#   e2e-emulator.sh <profile.ovpn> <credentials.txt>
+#
+# credentials.txt: line 1 username, line 2 password. Runs inside the Android build
+# image with /dev/kvm (an AVD named $AVD, default "spike", API 35 x86_64) and uses
+# the debug APK (debug-only E2eActivity). Unless FULL_TUNNEL=1, the server's
+# redirect-gateway is filtered and only 1.1.1.1 is routed into the tunnel so the
+# emulator keeps its own connectivity. Output never contains addresses, host names
+# or credentials: IPv4 addresses are masked and core log lines are not printed.
+set -u
+[ $# -eq 2 ] || { echo "usage: $0 <profile.ovpn> <credentials.txt>" >&2; exit 2; }
+PROFILE=$1 CREDS=$2
+PKG=com.fancywan.fabriclink
+APK=${APK:-$(cd "$(dirname "$0")/.." && pwd)/app/build/outputs/apk/debug/app-debug.apk}
+AVD=${AVD:-spike}
+WORK=$(mktemp -d)
+FAILS=0
+STARTED_EMU=0
+
+cleanup() {
+  adb shell run-as $PKG rm -rf files/e2e >/dev/null 2>&1
+  rm -rf "$WORK"
+  [ $STARTED_EMU = 1 ] && adb emu kill >/dev/null 2>&1
+}
+trap cleanup EXIT
+
+# Masks every IPv4 address except the public test target 1.1.1.1.
+mask() { sed -E 's/1\.1\.1\.1/@T@/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g; s/@T@/1.1.1.1/g'; }
+ok() { echo "PASS $*" | mask; }
+bad() { echo "FAIL $*" | mask; FAILS=$((FAILS + 1)); }
+check() { local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
+e2e_log() { adb logcat -d -v raw -s FLE2E:I | tr -d '\r'; }
+core_log() { adb logcat -d -v raw -s FLE2E-log:D | tr -d '\r'; }
+cmd() { adb shell am start -W -n $PKG/.debug.E2eActivity --es cmd "$@" | tr -d '\r' >"$WORK/am.out"; }
+wait_for() { # pattern timeout
+  for _ in $(seq 1 "$2"); do e2e_log | grep -qE "$1" && return 0; sleep 1; done
+  return 1
+}
+field() { sed -nE "s/.*[ ]$1=([^ ]*).*/\1/p"; }
+tun_addr() { adb shell ip -o -4 addr show | tr -d '\r' | awk '$2 ~ /^tun[0-9]+$/ {split($4, a, "/"); print a[1]}' | head -1; }
+vpn_networks() { adb shell dumpsys connectivity | tr -d '\r' | grep -c 'VPN CONNECTED'; }
+
+# --- emulator
+booted() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+if [ "$(adb get-state 2>/dev/null)" != device ]; then
+  STARTED_EMU=1
+  for try in 1 2; do # the emulator occasionally crashes while starting
+    emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics >"$WORK/emu.log" 2>&1 &
+    EMU=$!
+    for _ in $(seq 1 180); do booted && break; kill -0 $EMU 2>/dev/null || break; sleep 2; done
+    booted && break
+    echo "emulator start $try failed:"; tail -5 "$WORK/emu.log" | mask
+    kill $EMU 2>/dev/null; wait $EMU 2>/dev/null
+  done
+fi
+booted || { echo "FAIL emulator did not boot"; exit 1; }
+for _ in $(seq 1 30); do adb shell cmd package list packages >/dev/null 2>&1 && break; sleep 2; done
+sleep 10 # let the system settle after boot before launching activities
+echo "emulator sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r') boot_completed=$(adb shell getprop sys.boot_completed | tr -d '\r')"
+adb install -r -g "$APK" >/dev/null || { echo "FAIL install"; exit 1; }
+APP_UID=$(adb shell pm list packages -U $PKG | tr -d '\r' | sed -nE 's/.*uid:([0-9]+).*/\1/p')
+
+# --- test material (app-private storage; the wrong password is derived here)
+cp "$PROFILE" "$WORK/profile.ovpn"
+if [ "${FULL_TUNNEL:-0}" != 1 ]; then
+  printf '\npull-filter ignore "redirect-gateway"\nroute 1.1.1.1 255.255.255.255\n' >>"$WORK/profile.ovpn"
+fi
+tr -d '\r' <"$CREDS" | sed -n 1,2p >"$WORK/creds.txt"
+{ sed -n 1p "$WORK/creds.txt"; echo "$(sed -n 2p "$WORK/creds.txt")-wrong"; } >"$WORK/creds-bad.txt"
+adb shell am force-stop $PKG
+adb shell run-as $PKG mkdir -p files/e2e
+for f in profile.ovpn creds.txt creds-bad.txt; do
+  adb exec-in "run-as $PKG sh -c 'cat > files/e2e/$f'" <"$WORK/$f"
+done
+adb shell appops set $PKG ACTIVATE_VPN allow
+
+# --- connect
+echo "--- connect"
+adb logcat -c
+cmd connect
+if ! wait_for "^CONNECT" 15; then # the first launch after boot is occasionally lost
+  echo "connect launch not seen; am start said: $(grep -E 'Status|Error|Warning' "$WORK/am.out" | tr '\n' ' ')"
+  cmd connect
+fi
+check "connect request accepted" wait_for "CONNECT err=none" 15
+if wait_for "STATE state=(connected|failed)" 90; then :; fi
+e2e_log | grep -E "^STATE" | sed -E 's/ (connected_at|rx|tx|rx_rate|tx_rate)=[^ ]*//g' | mask
+STATE_LINE=$(e2e_log | grep -E "^STATE state=connected" | tail -1)
+check "state connected" test -n "$STATE_LINE"
+# The monitor first reports the state it found (idle); the core may retry before the first CONNECTED.
+check "states went connecting -> connected" grep -qE "^(idle )?connecting (reconnecting )*connected $" <<<"$(e2e_log | grep -E '^STATE' | field state | tr '\n' ' ')"
+echo "core events: $(core_log | sed -nE 's/^fabriclink: event ([A-Z_]+).*/\1/p' | tr '\n' ' ')"
+STATUS_IP=$(echo "$STATE_LINE" | field ip)
+TUN_IP=$(tun_addr)
+echo "tun address: ${TUN_IP:-none}" | mask
+check "tun interface has the pushed address" test -n "$TUN_IP" -a "$TUN_IP" = "$STATUS_IP"
+ROUTE=$(adb shell ip route get 1.1.1.1 uid "$APP_UID" | tr -d '\r' | head -1)
+echo "route: $ROUTE" | mask
+check "1.1.1.1 routed via tun" grep -qE "dev tun[0-9]+" <<<"$ROUTE"
+cmd probe --es host 1.1.1.1 --ei port 443
+wait_for "PROBE tcp 1.1.1.1:443" 15
+PROBE=$(e2e_log | grep -E "^PROBE tcp 1.1.1.1:443" | tail -1)
+echo "$PROBE" | mask
+check "app TCP 1.1.1.1:443 from the tunnel address" test "$PROBE" = "PROBE tcp 1.1.1.1:443 OK local=$TUN_IP"
+PING=$(adb shell ping -c 3 -W 3 1.1.1.1 | tr -d '\r' | grep -oE '[0-9]+% packet loss')
+echo "shell ping 1.1.1.1: $PING"
+check "shell ping 1.1.1.1 answered" test -n "$PING" -a "$PING" != "100% packet loss"
+sleep 2
+cmd status
+wait_for "^STATUS" 10
+STATUS=$(e2e_log | grep -E "^STATUS" | tail -1)
+RX=$(echo "$STATUS" | field rx) TX=$(echo "$STATUS" | field tx)
+echo "bytes rx=$RX tx=$TX rate rx=$(echo "$STATUS" | field rx_rate) tx=$(echo "$STATUS" | field tx_rate)"
+check "rx/tx counted" test "${RX:-0}" -gt 0 -a "${TX:-0}" -gt 0
+check "connected_at set" test "$(echo "$STATUS" | field connected_at)" != 0
+check "VPN network present" test "$(vpn_networks)" -ge 1
+check "foreground notification shown" test "$(adb shell dumpsys notification --noredact | tr -d '\r' | grep -c "pkg=$PKG")" -ge 1
+
+# --- disconnect
+echo "--- disconnect"
+adb logcat -c
+cmd disconnect
+check "state idle after disconnect" wait_for "STATE state=idle" 30
+sleep 3
+check "tun interface removed" test -z "$(tun_addr)"
+check "VPN network removed" test "$(vpn_networks)" = 0
+check "service stopped" test "$(adb shell dumpsys activity services $PKG | tr -d '\r' | grep -c FabricVpnService)" = 0
+
+# --- wrong password
+echo "--- wrong password"
+adb logcat -c
+cmd connect --es creds creds-bad.txt
+if wait_for "STATE state=(failed|connected)" 90; then sleep 10; fi
+e2e_log | grep -E "^STATE" | sed -E 's/ (connected_at|rx|tx|rx_rate|tx_rate)=[^ ]*//g' | mask
+check "state failed with auth_failed" grep -qE "^STATE state=failed error=auth_failed" <<<"$(e2e_log)"
+check "no retry (one session start, one AUTH_FAILED)" test \
+  "$(core_log | grep -c 'fabriclink: connecting to')/$(core_log | grep -c 'fabriclink: event AUTH_FAILED')" = 1/1
+check "no state change after failed" test "$(e2e_log | grep -E '^STATE' | tail -1 | field state)" = failed
+check "no tun interface" test -z "$(tun_addr)"
+
+if [ $FAILS -ne 0 ]; then
+  echo "--- events"
+  core_log | sed -nE 's/^fabriclink: event ([A-Z_]+).*/\1/p' | uniq -c
+fi
+adb logcat -d -b crash | grep -F -B1 -A3 "$PKG" | head -8 | mask
+echo "--- result: $([ $FAILS = 0 ] && echo PASS || echo "FAIL ($FAILS)")"
+exit $FAILS

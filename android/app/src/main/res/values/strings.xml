@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">FabricLink</string>
+    <string name="channel_tunnel">VPN connection</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="state_idle">Disconnected</string>
+    <string name="state_connecting">Connecting</string>
+    <string name="state_connected">Connected</string>
+    <string name="state_reconnecting">Reconnecting</string>
+    <string name="state_disconnecting">Disconnecting</string>
+    <string name="state_failed">Failed</string>
 </resources>
