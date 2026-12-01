@@ -38,6 +38,13 @@ sleep 2
 st=$(as alice flctl status)
 check "traffic counted" test "$(jq -r '.rx_bytes > 0 and .tx_bytes > 0' <<<"$st")" = true
 
+# Diagnostics label the path: 1.1.1.1 is routed into the tunnel, 9.9.9.9 is not.
+lat=$(as alice flctl call diag.latency '{"hosts":["1.1.1.1","9.9.9.9"]}')
+check "diag: tunnel path" test "$(jq -r '.results[]|select(.host=="1.1.1.1")|.path' <<<"$lat")" = tunnel
+check "diag: local path" test "$(jq -r '.results[]|select(.host=="9.9.9.9")|.path' <<<"$lat")" = local
+check "diag: targets list the server" test "$(as alice flctl call diag.targets | jq '[.targets[]?]|length>0')" = true
+check "diag: bob gets no targets" test "$(as bob flctl call diag.targets | jq '[.targets[]?]|length')" = 0
+
 bst=$(as bob flctl status)
 check "bob sees in use, no details" test "$(jq -r '(.is_owner|not) and .owner.name=="alice" and .node==null and .tunnel_ip==null' <<<"$bst")" = true
 check "bob cannot disconnect" test "$(code bob disconnect)" = "3 forbidden"

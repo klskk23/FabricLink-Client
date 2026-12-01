@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -17,20 +18,26 @@ import (
 
 func serve(t *testing.T, authz ipc.Authorizer) (*tunnel.Manager, string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "flsvc")
+	m := tunnel.NewManager(tunnel.Config{OpenVPN: "/nonexistent/openvpn", RunDir: filepath.Join(t.TempDir(), "run"), Log: logbuf.New(100, nil)})
+	return m, listen(t, authz, &Service{M: m})
+}
+
+// listen serves h on a new socket and returns its path.
+func listen(t *testing.T, authz ipc.Authorizer, h ipc.Handler) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "flsvc") // short: socket paths are limited
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "s.sock")
-	m := tunnel.NewManager(tunnel.Config{OpenVPN: "/nonexistent/openvpn", RunDir: filepath.Join(dir, "run"), Log: logbuf.New(100, nil)})
 	l, err := ipc.ListenUnix(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go ipc.Serve(l, authz, &Service{M: m})
-	return m, sock
+	go ipc.Serve(l, authz, h)
+	return sock
 }
 
 func dial(t *testing.T, sock string) *ipc.Client {
@@ -142,5 +149,132 @@ func TestViewHidesOtherUsersTunnel(t *testing.T) {
 	}
 	if v := view(st, &ipc.Caller{ID: "1"}); !v.IsOwner || v.Node == nil {
 		t.Fatalf("owner sees: %+v", v)
+	}
+}
+
+// as presents every caller of h as another user.
+type as struct {
+	h  ipc.Handler
+	id string
+}
+
+func (a as) Serve(ctx context.Context, c *ipc.Caller, method string, params json.RawMessage) (any, func(context.Context, func(string, any) error), error) {
+	other := *c
+	other.ID, other.Name, other.Admin = a.id, a.id, false
+	return a.h.Serve(ctx, &other, method, params)
+}
+
+func TestDiagErrorsOverTheWire(t *testing.T) {
+	_, sock := serve(t, allowAll)
+	c := dial(t, sock)
+	var e *ipc.Error
+	for _, call := range []struct {
+		method string
+		params any
+		code   string
+	}{
+		{"diag.dns", map[string]any{"target": "a b"}, "invalid_target"},
+		{"diag.dns", map[string]any{"target": "example.com", "resolver": "custom"}, "invalid_request"},
+		{"diag.dns", map[string]any{"target": "example.com", "resolver": "tunnel"}, "no_tunnel_dns"},
+		{"diag.ping", map[string]any{"target": 5}, "invalid_request"},
+		{"diag.ping", map[string]any{"target": "192.0.2.1", "count": 101}, "invalid_request"},
+		{"diag.trace", map[string]any{"target": "192.0.2.1", "max_hops": 65}, "invalid_request"},
+		{"diag.latency", map[string]any{"hosts": []string{}}, "invalid_request"},
+		{"diag.run", map[string]any{"run_id": "nope"}, "run_not_found"},
+		{"diag.cancel", map[string]any{"run_id": "nope"}, "run_not_found"},
+		{"diag.bogus", nil, "unknown_method"},
+	} {
+		if err := c.Call(call.method, call.params, nil); !errors.As(err, &e) || e.Code != call.code {
+			t.Errorf("%s %v: %v, want %s", call.method, call.params, err, call.code)
+		}
+	}
+	var targets struct {
+		Targets []any `json:"targets"`
+	}
+	if err := c.Call("diag.targets", nil, &targets); err != nil || targets.Targets == nil || len(targets.Targets) != 0 {
+		t.Fatalf("targets without a tunnel: %+v %v", targets, err)
+	}
+}
+
+func TestDiagPingEventsGoToItsCaller(t *testing.T) {
+	m, sock := serve(t, allowAll)
+	c := dial(t, sock)
+	other := dial(t, listen(t, allowAll, as{h: &Service{M: m}, id: "other"}))
+	for _, client := range []*ipc.Client{c, other} {
+		if err := client.Call("subscribe", map[string]bool{"diag": true}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var run struct {
+		RunID  string `json:"run_id"`
+		Status string `json:"status"`
+	}
+	err := c.Call("diag.ping", map[string]any{"target": "127.0.0.1", "count": 2, "interval_ms": 200}, &run)
+	var e *ipc.Error
+	if errors.As(err, &e) && e.Code == "permission" {
+		t.Skipf("ICMP is not permitted here: %v", err)
+	}
+	if err != nil || run.RunID == "" || run.Status != "running" {
+		t.Fatalf("diag.ping: %+v %v", run, err)
+	}
+	for _, method := range []string{"diag.run", "diag.cancel"} {
+		if err := other.Call(method, map[string]string{"run_id": run.RunID}, nil); !errors.As(err, &e) || e.Code != "run_not_found" {
+			t.Fatalf("other caller's %s: %v", method, err)
+		}
+	}
+
+	type event struct {
+		Type string `json:"type"`
+		Data struct {
+			RunID   string `json:"run_id"`
+			Status  string `json:"status"`
+			Summary struct {
+				Sent     int `json:"sent"`
+				Received int `json:"received"`
+			} `json:"summary"`
+		} `json:"data"`
+	}
+	pings := 0
+	deadline := time.After(10 * time.Second)
+	for done := false; !done; {
+		select {
+		case msg := <-c.Events():
+			if msg.Event != "diag" {
+				continue
+			}
+			b, _ := json.Marshal(msg.Data)
+			var ev event
+			_ = json.Unmarshal(b, &ev)
+			if ev.Data.RunID != run.RunID {
+				t.Fatalf("event of another run: %s", b)
+			}
+			switch ev.Type {
+			case "diagnostics_ping":
+				pings++
+			case "diagnostics_done":
+				if ev.Data.Status != "completed" || ev.Data.Summary.Sent != 2 || ev.Data.Summary.Received != 2 || pings != 2 {
+					t.Fatalf("done after %d pings: %s", pings, b)
+				}
+				done = true
+			default:
+				t.Fatalf("unexpected event: %s", b)
+			}
+		case <-deadline:
+			t.Fatalf("no diagnostics_done (%d pings)", pings)
+		}
+	}
+	if err := c.Call("diag.run", map[string]string{"run_id": run.RunID}, &run); err != nil || run.Status != "completed" {
+		t.Fatalf("diag.run: %+v %v", run, err)
+	}
+	for {
+		select {
+		case msg := <-other.Events():
+			if msg.Event == "diag" {
+				t.Fatalf("other caller received %+v", msg)
+			}
+		default:
+			return
+		}
 	}
 }

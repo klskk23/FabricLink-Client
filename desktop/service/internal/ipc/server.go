@@ -57,30 +57,35 @@ func serveConn(rw io.ReadWriteCloser, identify func() (*Caller, error), authz Au
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
+	// Requests run concurrently (responses carry their id), so a slow call
+	// such as a DNS diagnostic does not hold up status or disconnect.
+	sem := make(chan struct{}, MaxInFlight)
 	line := sc.Bytes()
 	for {
 		var req Request
 		if err := json.Unmarshal(line, &req); err != nil || req.ID == 0 || req.Method == "" {
 			_ = c.send(&Message{ID: req.ID, Error: Errorf("bad_request", "malformed request")})
 		} else {
-			if req.Method != "status" && req.Method != "logs" {
-				log.Printf("ipc: %s from %s (pid %d)", req.Method, caller.Name, caller.PID)
-			}
-			res, stream, err := h.Serve(ctx, caller, req.Method, req.Params)
-			if err != nil {
-				_ = c.send(&Message{ID: req.ID, Error: AsError(err)})
-			} else {
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(req Request) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				if req.Method != "status" && req.Method != "logs" {
+					log.Printf("ipc: %s from %s (pid %d)", req.Method, caller.Name, caller.PID)
+				}
+				res, stream, err := h.Serve(ctx, caller, req.Method, req.Params)
+				if err != nil {
+					_ = c.send(&Message{ID: req.ID, Error: AsError(err)})
+					return
+				}
 				_ = c.send(&Message{ID: req.ID, Result: res})
 				if stream != nil {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						stream(ctx, func(event string, data any) error {
-							return c.send(&Message{Event: event, Data: data})
-						})
-					}()
+					stream(ctx, func(event string, data any) error {
+						return c.send(&Message{Event: event, Data: data})
+					})
 				}
-			}
+			}(req)
 		}
 		if !sc.Scan() {
 			return

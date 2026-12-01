@@ -5,6 +5,7 @@
 //	flctl logs [after]
 //	flctl watch                                       (status and log events)
 //	flctl wait <state> [seconds]                      (exit 0 once the state is reached)
+//	flctl call <method> [json-params]                 (any method, e.g. diag.latency)
 //
 // Exit codes: 0 ok, 1 usage/transport error, 3 the service returned an error
 // (its code is printed), 4 wait timed out.
@@ -38,6 +39,17 @@ func main() {
 	switch os.Args[1] {
 	case "hello", "status", "disconnect":
 		err = c.Call(os.Args[1], nil, &out)
+	case "call":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		var params any
+		if len(os.Args) > 3 {
+			if err := json.Unmarshal([]byte(os.Args[3]), &params); err != nil {
+				fail(1, fmt.Errorf("params: %w", err))
+			}
+		}
+		err = c.Call(os.Args[2], params, &out)
 	case "connect":
 		if len(os.Args) < 4 {
 			usage()
@@ -139,7 +151,7 @@ func waitFor(c *ipc.Client, want string, d time.Duration) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: flctl hello|status|disconnect|logs [after]|watch|wait <state> [secs]|connect <profile> <creds>")
+	fmt.Fprintln(os.Stderr, "usage: flctl hello|status|disconnect|logs [after]|watch|wait <state> [secs]|connect <profile> <creds>|call <method> [json]")
 	os.Exit(1)
 }
 

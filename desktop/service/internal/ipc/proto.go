@@ -19,6 +19,10 @@ const Protocol = 1
 // MaxLine bounds one request (profiles are a few KiB).
 const MaxLine = 1 << 20
 
+// MaxInFlight bounds concurrent requests on one connection; a subscription
+// occupies one slot for its lifetime.
+const MaxInFlight = 8
+
 // Request is one call from the app.
 type Request struct {
 	ID     int64           `json:"id"`
