@@ -194,12 +194,17 @@ jobs:
       - name: The app starts
         run: |
           $p = Start-Process $env:APP -PassThru
-          Start-Sleep 10
-          if ($p.HasExited) { throw "app exited with $($p.ExitCode)" }
-          "app running (pid $($p.Id))"
-          # The app identifies itself to the service over the named pipe.
-          $log = Get-Content "$env:ProgramData\FabricLink\logs\service.log" -Raw
-          if ($log -notmatch "ipc: hello from .*\(pid $($p.Id)\)") { throw "the app did not reach the service" }
+          # The app identifies itself to the service over the named pipe;
+          # a cold start on a runner can take a while.
+          $reached = $false
+          for ($i = 0; $i -lt 30 -and -not $reached; $i++) {
+            Start-Sleep 1
+            if ($p.HasExited) { throw "app exited with $($p.ExitCode)" }
+            $log = Get-Content "$env:ProgramData\FabricLink\logs\service.log" -Raw
+            $reached = $log -match "ipc: hello from .*\(pid $($p.Id)\)"
+          }
+          "app running (pid $($p.Id)) after ${i}s"
+          if (-not $reached) { throw "the app did not reach the service" }
           "app connected to the service"
           Stop-Process -Id $p.Id -Force
 
@@ -240,4 +245,4 @@ jobs:
           $crash = "$env:LOCALAPPDATA\FabricLink\app.log"
           if (Test-Path $crash) { "--- app crash log"; Get-Content $crash -Tail 20 }
           $log = "$env:ProgramData\FabricLink\logs\service.log"
-          if (Test-Path $log) { Get-Content $log -Tail 60 | ForEach-Object { $_ -replace '\d+\.\d+\.\d+\.\d+', 'x.x.x.x' -replace 'CN=[^ ,]+', 'CN=***' } }
+          if (Test-Path $log) { Get-Content $log -Tail 60 | ForEach-Object { $_ -replace '\d+\.\d+\.\d+\.\d+', 'x.x.x.x' -replace 'CN=[^ ,]+', 'CN=***' -replace '\[[^\]]+\] Peer Connection', '[***] Peer Connection' } }

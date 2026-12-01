@@ -256,5 +256,5 @@ jobs:
       - name: Logs (masked)
         if: failure()
         run: |
-          sudo tail -60 /Library/Logs/FabricLink/service.log 2>/dev/null | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g; s/CN=[^ ,]+/CN=***/g' || true
+          sudo tail -60 /Library/Logs/FabricLink/service.log 2>/dev/null | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g; s/CN=[^ ,]+/CN=***/g; s/\[[^]]+\] Peer Connection/[***] Peer Connection/g' || true
           cat ~/Library/Logs/FabricLink/app.log 2>/dev/null || true
