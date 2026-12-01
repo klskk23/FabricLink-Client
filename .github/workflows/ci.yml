@@ -147,3 +147,45 @@ jobs:
           name: fabriclink-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+  # Connects the real test node on an emulator. Pushes only (pull requests
+  # from forks get no secrets); the profile and credentials are written to
+  # files and never printed, the node address is masked.
+  android-e2e:
+    if: github.event_name == 'push'
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android/test
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-android-debug
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Write test profile and credentials
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          d="$RUNNER_TEMP/fl"; mkdir -p "$d"
+          printf '%s\n' "$PROFILE" > "$d/profile.ovpn"
+          awk '$1=="remote"{print "::add-mask::" $2}' "$d/profile.ovpn"
+          printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > "$d/creds.txt"
+      - name: Emulator e2e
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK: ${{ github.workspace }}/apk/app-debug.apk
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics
+          script: bash android/test/e2e-emulator.sh "$RUNNER_TEMP/fl/profile.ovpn" "$RUNNER_TEMP/fl/creds.txt"
