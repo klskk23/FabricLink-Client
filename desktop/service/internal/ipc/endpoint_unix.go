@@ -23,14 +23,22 @@ func Listen(authz Authorizer, h Handler) error {
 	return Serve(l, authz, h)
 }
 
-// ListenUnix creates the socket, replacing a stale one.
+// ListenUnix creates the socket, replacing a stale one. It is bound under a
+// temporary name and renamed once its mode is set, so clients never see a
+// socket they cannot connect to yet.
 func ListenUnix(path string) (*net.UnixListener, error) {
-	_ = os.Remove(path)
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	tmp := path + ".new"
+	_ = os.Remove(tmp)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: tmp, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o666); err != nil {
+	l.SetUnlinkOnClose(false)
+	if err := os.Chmod(tmp, 0o666); err != nil {
+		l.Close()
+		return nil, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
 		l.Close()
 		return nil, err
 	}

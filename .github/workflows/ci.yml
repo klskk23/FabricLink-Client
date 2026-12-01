@@ -34,3 +34,30 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then go test ./...; else go test -race ./...; fi
       - run: go build -o bin/ ./cmd/...
+
+  # Real OpenVPN against the test node. Pushes only: pull requests from forks
+  # get no secrets. The profile and credentials are written to files and never
+  # printed; the node address is masked in the log.
+  linux-integration:
+    if: github.event_name == 'push'
+    needs: service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/service/go.mod
+          cache-dependency-path: desktop/service/go.sum
+      - name: Write test profile and credentials
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          d="$RUNNER_TEMP/secrets"; mkdir -p "$d"
+          printf '%s\n' "$PROFILE" > "$d/profile.ovpn"
+          awk '$1=="remote"{print "::add-mask::" $2}' "$d/profile.ovpn"
+          printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > "$d/creds.txt"
+      - name: Integration test
+        run: desktop/service/test/linux/run-local.sh "$RUNNER_TEMP/secrets/profile.ovpn" "$RUNNER_TEMP/secrets/creds.txt"
