@@ -70,6 +70,7 @@ func identify(uc *net.UnixConn) (*Caller, error) {
 		c.Name = u.Username
 	}
 	c.Interactive = interactive(uid)
+	c.Exe = executable(pid)
 	return c, nil
 }
 

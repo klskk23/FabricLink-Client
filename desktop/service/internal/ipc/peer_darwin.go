@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"syscall"
@@ -36,4 +37,18 @@ func interactive(uid int) bool {
 		return false
 	}
 	return int(st.Sys().(*syscall.Stat_t).Uid) == uid
+}
+
+// executable returns the caller's executable path from kern.procargs2
+// (argc followed by the exec path), or "" if it cannot be read.
+func executable(pid int) string {
+	b, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil || len(b) < 5 {
+		return ""
+	}
+	b = b[4:]
+	if i := bytes.IndexByte(b, 0); i > 0 {
+		return string(b[:i])
+	}
+	return ""
 }

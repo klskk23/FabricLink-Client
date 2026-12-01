@@ -68,6 +68,8 @@ type Caller struct {
 	Name        string `json:"name"`
 	PID         int    `json:"pid,omitempty"`
 	Interactive bool   `json:"interactive"`
+	// Exe is the caller's executable (macOS; used to check its signature).
+	Exe string `json:"-"`
 	// Admin is SYSTEM/root; allowed for maintenance tools.
 	Admin bool `json:"-"`
 }

@@ -51,12 +51,16 @@ type Service struct {
 	diagOnce sync.Once
 }
 
-// Authorize admits the interactive console user and administrators.
+// Authorize admits administrators, and the interactive console user when
+// the calling program is a FabricLink program (checked on macOS).
 func Authorize(c *ipc.Caller) error {
-	if c.Interactive || c.Admin {
+	if c.Admin {
 		return nil
 	}
-	return errors.New("only the user logged in at this computer may use FabricLink")
+	if !c.Interactive {
+		return errors.New("only the user logged in at this computer may use FabricLink")
+	}
+	return trustCaller(c.Exe)
 }
 
 // StatusView is Status as seen by one caller.

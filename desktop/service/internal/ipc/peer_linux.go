@@ -2,6 +2,8 @@ package ipc
 
 import (
 	"net"
+	"os"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -28,3 +30,8 @@ func peerCred(uc *net.UnixConn) (uid, pid int, err error) {
 // interactive: Linux is only used for integration tests so far; regular
 // accounts (uid >= 1000) count as interactive, system accounts do not.
 func interactive(uid int) bool { return uid >= 1000 && uid != 65534 }
+
+func executable(pid int) string {
+	p, _ := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	return p
+}
