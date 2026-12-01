@@ -1,0 +1,21 @@
+# Secrets and test material never enter this public repository.
+.secrets/
+*.env
+*.ovpn
+vpn-auth*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Build output and dependencies
+build/
+dist/
+bin/
+node_modules/
+target/
+.gradle/
+.kotlin/
+local.properties
+*.test
+coverage.out
