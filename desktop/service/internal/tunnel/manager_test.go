@@ -282,8 +282,10 @@ func TestParseDevice(t *testing.T) {
 		"Opened utun device utun5":   {"utun5", "tun"},
 		`TAP-WIN32 device [OpenVPN TAP-Windows6] opened: \\.\Global\{AB}.tap`: {"OpenVPN TAP-Windows6", "tap"},
 		"ovpn-dco device [OpenVPN Data Channel Offload] opened":               {"OpenVPN Data Channel Offload", "dco"},
-		"DCO device tun0 opened":            {"tun0", "dco"},
-		"Initialization Sequence Completed": {"", ""},
+		"DCO device tun0 opened":                            {"tun0", "dco"},
+		"utun device [utun4] opened":                        {"utun4", "tun"},
+		"tap-windows6 device [OpenVPN TAP-Windows6] opened": {"OpenVPN TAP-Windows6", "tap"},
+		"Initialization Sequence Completed":                 {"", ""},
 	}
 	for line, want := range cases {
 		if i, d := parseDevice(line); i != want[0] || d != want[1] {
