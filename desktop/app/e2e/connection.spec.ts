@@ -70,7 +70,6 @@ test.describe("connection", () => {
     await expect(page.getByTestId("status-title")).toHaveText("In use by bob");
     await expect(page.getByTestId("primary-action")).toBeDisabled();
     await expect(page.getByTestId("rate-chart")).toHaveCount(0);
-    await expect(page.getByText("Another user at this computer is using the VPN.", { exact: false })).toBeVisible();
 
     // Once they disconnect, connecting is possible again.
     await setStatus(page, { state: "idle", owner: null });

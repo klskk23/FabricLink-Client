@@ -28,7 +28,6 @@
     "step": "Step {step} of {total}",
     "welcome": "Welcome to FabricLink",
     "enterpriseTitle": "Enter your enterprise code",
-    "enterpriseHint": "Your administrator gives you this code.",
     "enterprise": "Enterprise code",
     "next": "Next",
     "checking": "Checking…",
@@ -52,7 +51,6 @@
     "disconnecting": "Disconnecting…",
     "failed": "Connection failed",
     "inUse": "In use by {owner}",
-    "inUseHint": "Another user at this computer is using the VPN. You can connect when they disconnect.",
     "stale": "Status not confirmed while the background service is unavailable."
   },
   "home": {
@@ -100,8 +98,7 @@
     "empty": "This enterprise has no servers yet. Contact your administrator.",
     "selected": "Selected",
     "current": "Current",
-    "removed": "Removed",
-    "removedHint": "This server was removed from the enterprise configuration. The current connection keeps working; you can’t connect to it again."
+    "removed": "Removed"
   },
   "dx": {
     "tools": "Diagnostic tool",
@@ -187,9 +184,7 @@
     "loading": "Reading the log…",
     "unavailable": "Can’t read the log right now: {reason}",
     "empty": "No connection log yet",
-    "emptyHint": "Connection details appear here after you connect.",
     "noMatch": "No matching lines",
-    "noMatchHint": "Try other words.",
     "following": "Following latest",
     "paused": "Paused",
     "jumpLatest": "Jump to latest"
@@ -200,29 +195,20 @@
     "username": "Connection account",
     "connection": "Connection",
     "autoConnect": "Connect automatically after login",
-    "autoConnectHint": "Start FabricLink when you sign in to this computer and connect to the selected server.",
     "signOut": "Sign out of enterprise",
-    "signOutHint": "Remove the enterprise and VPN account saved on this computer and start over.",
     "signOutTitle": "Sign out of the enterprise?",
-    "signOutMessage": "Signing out disconnects the VPN and removes the enterprise and VPN account saved on this computer. To change only the VPN account, use \"Switch account\".",
     "signOutConfirm": "Disconnect and sign out",
     "signingOut": "Signing out…",
     "language": "Language",
     "languageValue": "English",
-    "languageHint": "FabricLink follows the system language.",
     "about": "About",
     "version": "Version",
     "updates": "Updates",
     "checkUpdates": "Check for updates",
     "checking": "Checking…",
-    "autoCheckHint": "FabricLink checks for updates automatically.",
     "upToDate": "FabricLink is up to date.",
-    "updatesDisabled": "This build of FabricLink doesn’t check for updates. Ask your administrator for new versions.",
     "switchAccount": "Switch account",
-    "switchHint": "Keep the enterprise and its servers; change only the VPN username and password.",
     "switchTitle": "Switch VPN account",
-    "switchMessage": "Enter the new VPN username and password. The enterprise and its servers stay as they are.",
-    "switchReconnect": "The current connection is closed and reconnected with the new account.",
     "switchSave": "Save",
     "switchSaveReconnect": "Save and reconnect",
     "switching": "Switching…"
@@ -231,9 +217,6 @@
     "available": "FabricLink {version} is available.",
     "update": "Update",
     "title": "Update to FabricLink {version}?",
-    "confirmWindows": "The update is downloaded and checked, then its installer starts. Windows asks for administrator approval, and the installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
-    "confirmMacos": "The update is downloaded and checked, then opened in Installer, which asks for an administrator password. The installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
-    "confirmOther": "The update is downloaded and checked, then its installer starts and asks for administrator approval. The installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
     "notes": "What’s new",
     "install": "Download and install",
     "retry": "Try again",
@@ -242,7 +225,6 @@
     "progress": "{received} of {total} ({percent}%)",
     "progressUnknown": "{received} downloaded",
     "starting": "Starting the installer…",
-    "startingHint": "Starting the installer… FabricLink closes in a moment. Follow the installer to finish the update.",
     "storage": "Couldn’t save the update on this computer. Check the free disk space and try again."
   },
   "errors": {
@@ -299,7 +281,6 @@
     "update_launch": "The installer didn’t start. If you declined the administrator prompt, try again.",
     "unknown": "Something went wrong: {message}",
     "showDetails": "Details",
-    "hideDetails": "Hide details",
-    "detailsLogged": "Also written to the app log (app.log); include it when reporting a problem."
+    "hideDetails": "Hide details"
   }
 }

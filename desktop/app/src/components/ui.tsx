@@ -118,7 +118,6 @@ export function ErrorText({ children, className, title, id }: { children: ReactN
       {open && title && (
         <div className="mt-1 rounded-md bg-surface-container px-2 py-1.5 text-xs text-on-surface-variant" data-testid="error-details">
           <p className="font-mono break-all whitespace-pre-wrap select-text">{title}</p>
-          <p className="mt-1">{t("errors.detailsLogged")}</p>
         </div>
       )}
     </div>
@@ -205,7 +204,7 @@ export function ConfirmDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description?: string;
   confirmLabel: string;
   cancelLabel: string;
   onConfirm: () => void;
@@ -219,9 +218,11 @@ export function ConfirmDialog({
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-40 bg-[var(--scrim)]" />
-        <AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-surface-container-high p-6 text-on-surface shadow-xl">
+        <AlertDialog.Content
+          {...(description ? {} : { "aria-describedby": undefined })}
+          className="fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-surface-container-high p-6 text-on-surface shadow-xl">
           <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
-          <AlertDialog.Description className="mt-3 text-sm text-on-surface-variant">{description}</AlertDialog.Description>
+          {description && <AlertDialog.Description className="mt-3 text-sm text-on-surface-variant">{description}</AlertDialog.Description>}
           {children}
           {error && <ErrorText className="mt-3">{error}</ErrorText>}
           <div className="mt-6 flex justify-end gap-2">

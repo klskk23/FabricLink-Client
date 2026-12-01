@@ -100,7 +100,7 @@ function StatusCard() {
 
   const nodeName = status.node?.name;
   let subtitle: string;
-  if (foreign) subtitle = t("status.inUseHint");
+  if (foreign) subtitle = "";
   else if (state === "idle") subtitle = selected ? t("home.willConnect", { name: selected.name }) : t("home.noneSelected");
   else subtitle = nodeName ?? selected?.name ?? "";
 
@@ -338,7 +338,6 @@ function NodeList() {
             return (
               <label
                 key={n.id}
-                title={n.offline ? t("servers.removedHint") : undefined}
                 className={cn(
                   "state-layer flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary",
                   checked && "bg-secondary-container text-on-secondary-container",

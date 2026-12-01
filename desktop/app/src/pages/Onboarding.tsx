@@ -71,7 +71,6 @@ export default function Onboarding() {
           <form onSubmit={submitEnterprise} className="flex flex-col gap-5" noValidate>
             <div>
               <h1 className="text-xl font-semibold">{t("onboarding.enterpriseTitle")}</h1>
-              <p className="mt-1 text-sm text-on-surface-variant">{t("onboarding.enterpriseHint")}</p>
             </div>
             <TextField
               label={t("onboarding.enterprise")}

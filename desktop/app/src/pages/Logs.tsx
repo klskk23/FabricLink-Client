@@ -58,9 +58,9 @@ export default function LogsPage({ active }: { active: boolean }) {
   if (entries.length === 0) {
     if (loading) empty = { title: t("logv.loading") };
     else if (error) empty = { title: t("logv.unavailable", { reason: describeError(t, error) }) };
-    else empty = { title: t("logv.empty"), hint: t("logv.emptyHint") };
+    else empty = { title: t("logv.empty") };
   } else if (filtered.length === 0) {
-    empty = { title: t("logv.noMatch"), hint: t("logv.noMatchHint") };
+    empty = { title: t("logv.noMatch") };
   }
 
   return (

@@ -50,7 +50,6 @@ function SwitchAccountDialog({ onClose }: { onClose: () => void }) {
       open
       onOpenChange={(o) => !o && !busy && onClose()}
       title={t("settings.switchTitle")}
-      description={reconnect ? `${t("settings.switchMessage")} ${t("settings.switchReconnect")}` : t("settings.switchMessage")}
       confirmLabel={busy ? t("settings.switching") : reconnect ? t("settings.switchSaveReconnect") : t("settings.switchSave")}
       cancelLabel={t("common.cancel")}
       confirmVariant="filled"
@@ -88,13 +87,7 @@ function UpdateCheck() {
   const [error, setError] = useState<AppError | null>(null);
   const [dialog, setDialog] = useState(false);
 
-  if (!view.updates_enabled) {
-    return (
-      <p className="mt-3 border-t border-outline-variant pt-4 text-xs text-on-surface-variant" data-testid="update-status">
-        {t("settings.updatesDisabled")}
-      </p>
-    );
-  }
+  if (!view.updates_enabled) return null;
 
   const check = async () => {
     setChecking(true);
@@ -120,9 +113,7 @@ function UpdateCheck() {
           <span className="text-sm font-medium">{t("updates.available", { version: found.version })}</span>
         ) : result ? (
           <span className="text-sm">{t("settings.upToDate")}</span>
-        ) : (
-          <span className="text-on-surface-variant">{t("settings.autoCheckHint")}</span>
-        )}
+        ) : null}
       </div>
       <div className="flex shrink-0 gap-2">
         {found && !checking && (
@@ -195,15 +186,11 @@ export default function SettingsPage() {
               </Row>
               <Row label={t("settings.username")}>{view.username}</Row>
             </dl>
-            <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
-              <p className="text-xs text-on-surface-variant">{t("settings.switchHint")}</p>
+            <div className="mt-3 flex items-center justify-end gap-3 border-t border-outline-variant pt-4">
               <Button variant="outlined" onClick={() => setSwitching(true)}>
                 <UserRoundPen aria-hidden="true" />
                 {t("settings.switchAccount")}
               </Button>
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
-              <p className="text-xs text-on-surface-variant">{t("settings.signOutHint")}</p>
               <Button variant="outlined" className="border-error text-error" onClick={() => setConfirm(true)}>
                 <LogOut aria-hidden="true" />
                 {t("settings.signOut")}
@@ -216,17 +203,11 @@ export default function SettingsPage() {
               {t("settings.connection")}
             </CardTitle>
             <div className="flex items-center justify-between gap-6">
-              <div>
-                <label htmlFor={switchId} className="text-sm font-medium">
-                  {t("settings.autoConnect")}
-                </label>
-                <p id={`${switchId}-hint`} className="text-xs text-on-surface-variant">
-                  {t("settings.autoConnectHint")}
-                </p>
-              </div>
+              <label htmlFor={switchId} className="text-sm font-medium">
+                {t("settings.autoConnect")}
+              </label>
               <Switch
                 id={switchId}
-                aria-describedby={`${switchId}-hint`}
                 checked={autoPending ?? view.auto_connect}
                 disabled={autoPending !== null}
                 onCheckedChange={(v) => void setAuto(v)}
@@ -242,7 +223,6 @@ export default function SettingsPage() {
               {t("settings.language")}
             </CardTitle>
             <p className="text-sm font-medium">{t("settings.languageValue")}</p>
-            <p className="text-xs text-on-surface-variant">{t("settings.languageHint")}</p>
           </Card>
 
           <Card aria-labelledby="settings-about">
@@ -270,7 +250,6 @@ export default function SettingsPage() {
               }
             }}
             title={t("settings.signOutTitle")}
-            description={t("settings.signOutMessage")}
             confirmLabel={signingOut ? t("settings.signingOut") : t("settings.signOutConfirm")}
             cancelLabel={t("common.cancel")}
             onConfirm={() => void signOut()}

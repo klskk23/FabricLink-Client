@@ -53,7 +53,7 @@ test.describe("onboarding", () => {
     await page.getByRole("button", { name: "Details" }).click();
     const details = page.getByTestId("error-details");
     await expect(details).toBeVisible();
-    await expect(details).toContainText("app.log");
+    await expect(details).toContainText("enterprise not found");
     await page.getByRole("button", { name: "Hide details" }).click();
     await expect(details).toHaveCount(0);
   });

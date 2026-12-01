@@ -28,7 +28,6 @@
     "step": "第 {step} 步，共 {total} 步",
     "welcome": "欢迎使用 FabricLink",
     "enterpriseTitle": "输入企业号",
-    "enterpriseHint": "企业号由管理员提供。",
     "enterprise": "企业号",
     "next": "下一步",
     "checking": "正在验证…",
@@ -51,7 +50,6 @@
     "disconnecting": "正在断开…",
     "failed": "连接失败",
     "inUse": "{owner} 正在使用",
-    "inUseHint": "这台电脑上的另一位用户正在使用 VPN，对方断开后即可连接。",
     "stale": "后台服务不可用，当前连接状态待确认。"
   },
   "home": {
@@ -98,8 +96,7 @@
     "empty": "该企业暂无可用节点，请联系管理员。",
     "selected": "已选择",
     "current": "当前",
-    "removed": "已移除",
-    "removedHint": "该节点已从企业配置中移除。当前连接不受影响，但无法再次连接。"
+    "removed": "已移除"
   },
   "dx": {
     "tools": "诊断工具",
@@ -185,9 +182,7 @@
     "loading": "正在读取日志…",
     "unavailable": "暂时无法读取日志：{reason}",
     "empty": "暂无连接日志",
-    "emptyHint": "连接后，运行信息会显示在这里。",
     "noMatch": "没有匹配的日志",
-    "noMatchHint": "尝试其他关键词。",
     "following": "跟随最新",
     "paused": "已暂停跟随",
     "jumpLatest": "跳到最新"
@@ -198,29 +193,20 @@
     "username": "连接账号",
     "connection": "连接",
     "autoConnect": "登录后自动连接",
-    "autoConnectHint": "登录这台电脑时启动 FabricLink 并连接所选节点。",
     "signOut": "注销企业号",
-    "signOutHint": "清除本机保存的企业号和连接账号，回到输入企业号。",
     "signOutTitle": "注销企业号？",
-    "signOutMessage": "注销将断开当前 VPN，并清除本机保存的企业号与连接账号。只想换连接账号的话，请用\"切换账号\"。",
     "signOutConfirm": "断开并注销",
     "signingOut": "正在注销…",
     "language": "语言",
     "languageValue": "简体中文",
-    "languageHint": "FabricLink 跟随系统语言。",
     "about": "关于",
     "version": "版本",
     "updates": "更新",
     "checkUpdates": "检查更新",
     "checking": "正在检查…",
-    "autoCheckHint": "FabricLink 会自动检查更新。",
     "upToDate": "FabricLink 已是最新版本。",
-    "updatesDisabled": "此版本的 FabricLink 不检查更新。如需新版本，请联系管理员。",
     "switchAccount": "切换账号",
-    "switchHint": "企业号和节点不变，只更换连接 VPN 用的用户名和密码。",
     "switchTitle": "切换连接账号",
-    "switchMessage": "输入新的 VPN 用户名和密码。企业号和节点列表保持不变。",
-    "switchReconnect": "当前连接会先断开，再用新账号重新连接。",
     "switchSave": "保存",
     "switchSaveReconnect": "保存并重新连接",
     "switching": "正在切换…"
@@ -229,9 +215,6 @@
     "available": "FabricLink {version} 已发布。",
     "update": "更新",
     "title": "更新到 FabricLink {version}？",
-    "confirmWindows": "将下载并校验更新，然后启动安装程序。Windows 会请求管理员授权，安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
-    "confirmMacos": "将下载并校验更新，然后在“安装器”中打开，安装器会要求输入管理员密码。安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
-    "confirmOther": "将下载并校验更新，然后启动安装程序并请求管理员授权。安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
     "notes": "更新内容",
     "install": "下载并安装",
     "retry": "重试",
@@ -240,7 +223,6 @@
     "progress": "{received} / {total}（{percent}%）",
     "progressUnknown": "已下载 {received}",
     "starting": "正在启动安装程序…",
-    "startingHint": "正在启动安装程序… FabricLink 即将关闭，请按安装程序的提示完成更新。",
     "storage": "无法在本机保存更新文件。请检查磁盘剩余空间后重试。"
   },
   "errors": {
@@ -297,7 +279,6 @@
     "update_launch": "安装程序未能启动。如果你拒绝了管理员授权，请重试。",
     "unknown": "程序出现错误：{message}",
     "showDetails": "详情",
-    "hideDetails": "收起",
-    "detailsLogged": "已记录在应用日志 app.log 中，反馈问题时请一并提供。"
+    "hideDetails": "收起"
   }
 }

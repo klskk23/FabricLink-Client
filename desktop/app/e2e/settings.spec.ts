@@ -79,7 +79,6 @@ test.describe("settings", () => {
     await nav(page, "Settings").click();
     await page.getByRole("button", { name: "Switch account" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Switch VPN account" });
-    await expect(dialog).toContainText("reconnected with the new account");
     await dialog.getByLabel("Username").fill("carol");
     await dialog.getByLabel("Password", { exact: true }).fill("secret");
     await dialog.getByRole("button", { name: "Save and reconnect" }).click();

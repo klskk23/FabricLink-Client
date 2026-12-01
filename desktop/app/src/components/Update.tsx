@@ -12,14 +12,6 @@ import { formatBytes } from "../lib/format";
 import { useView } from "../state/app";
 import type { AppError, UpdateInfo, UpdateProgress } from "../types";
 
-/** The installer's system prompt differs per platform (see src-tauri/src/updater.rs). */
-function platform(): "Windows" | "Macos" | "Other" {
-  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  if (/Windows/.test(ua)) return "Windows";
-  if (/Macintosh|Mac OS X/.test(ua)) return "Macos";
-  return "Other";
-}
-
 /** A localised sentence for an error of check_update or install_update. */
 export function describeUpdateError(t: TFunction, e: AppError): string {
   // "storage" here means the download couldn't be saved, not the settings.
@@ -69,7 +61,6 @@ export function UpdateDialog({ update, open, onOpenChange }: { update: UpdateInf
         setError(null);
       }}
       title={t("updates.title", { version: update.version })}
-      description={t(`updates.confirm${platform()}`)}
       confirmLabel={phase === "starting" ? t("updates.starting") : phase === "downloading" ? t("updates.downloading") : error ? t("updates.retry") : t("updates.install")}
       cancelLabel={t("common.cancel")}
       confirmVariant="filled"
@@ -108,7 +99,7 @@ export function UpdateDialog({ update, open, onOpenChange }: { update: UpdateInf
       )}
       {phase === "starting" && (
         <p role="status" className="mt-4 text-sm font-medium">
-          {t("updates.startingHint")}
+          {t("updates.starting")}
         </p>
       )}
     </ConfirmDialog>
