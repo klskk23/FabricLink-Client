@@ -1,0 +1,139 @@
+openapi: 3.0.3
+info:
+  title: FabricLink Client API
+  version: 1.0.0
+  description: |
+    Public API used by FabricLink clients to fetch the nodes of an enterprise.
+    The enterprise code is the only credential; it is sent in the request
+    body so it never appears in URLs or access logs.
+
+    Sources that query many unknown enterprise codes are temporarily blocked
+    (HTTP 429 for every request from that source until the block expires).
+servers:
+  - url: https://api.example.com
+paths:
+  /client/v1/profiles:
+    post:
+      operationId: getProfiles
+      summary: Fetch the nodes of an enterprise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfilesRequest'
+      responses:
+        '200':
+          description: Enterprise found. `nodes` may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profiles'
+        '400':
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown or disabled enterprise (code `enterprise_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Source blocked (code `source_blocked`) or rate limited by the proxy.
+          headers:
+            Retry-After:
+              description: Seconds until the block expires.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /healthz:
+    get:
+      operationId: health
+      summary: Liveness probe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+components:
+  schemas:
+    ProfilesRequest:
+      type: object
+      additionalProperties: false
+      required: [enterprise]
+      properties:
+        enterprise:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Enterprise code issued by the administrator.
+    Profiles:
+      type: object
+      additionalProperties: false
+      required: [enterprise, nodes]
+      properties:
+        enterprise:
+          type: string
+        nodes:
+          type: array
+          description: Nodes in display order. A node missing from a later response has been removed.
+          items:
+            $ref: '#/components/schemas/Node'
+        migration:
+          $ref: '#/components/schemas/Migration'
+    Node:
+      type: object
+      additionalProperties: false
+      required: [id, name, type, config, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable node identifier; unchanged when the node is renamed or its config changes.
+        name:
+          type: string
+        type:
+          type: string
+          enum: [openvpn]
+          description: Tunnel type. Clients must ignore nodes whose type they do not support.
+        config:
+          type: string
+          description: Complete client configuration for the tunnel type (an .ovpn profile for openvpn).
+        updated_at:
+          type: string
+          format: date-time
+    Migration:
+      type: object
+      additionalProperties: false
+      required: [base_url]
+      description: Present while the operator is moving the service. Clients save base_url and use it for all later requests.
+      properties:
+        base_url:
+          type: string
+          format: uri
+          pattern: '^https://'
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string

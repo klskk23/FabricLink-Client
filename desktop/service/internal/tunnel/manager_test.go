@@ -1,0 +1,292 @@
+//go:build linux || darwin
+
+package tunnel
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"fabriclink/desktop/service/internal/ipc"
+	"fabriclink/desktop/service/internal/logbuf"
+)
+
+const testProfile = "client\ndev tun\nproto udp\nremote 203.0.113.1 1194\nauth-user-pass\nscript-security 3\nverb 3\n"
+
+var alice = Owner{ID: "1001", Name: "alice"}
+
+func newTestManager(t *testing.T, scenario string) (*Manager, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("FAKE_DIR", dir)
+	t.Setenv("FAKE_SCENARIO", scenario)
+	// Short paths: Unix socket names are limited to ~104 bytes.
+	run, err := os.MkdirTemp("", "flrun")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(run) })
+	m := NewManager(Config{
+		OpenVPN:     os.Args[0],
+		RunDir:      run,
+		Log:         logbuf.New(500, nil),
+		Backoff:     func(int) time.Duration { return 50 * time.Millisecond },
+		StopTimeout: 500 * time.Millisecond,
+	})
+	t.Cleanup(func() { m.Shutdown(5 * time.Second) })
+	return m, dir
+}
+
+func connect(t *testing.T, m *Manager, pass string) {
+	t.Helper()
+	if _, err := m.Connect(alice, ConnectRequest{Profile: testProfile, Username: fakeUser, Password: pass, Node: Node{ID: "n1", Name: "Node 1"}}); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+}
+
+// waitState waits until the manager reports state (and cond, if given).
+func waitState(t *testing.T, m *Manager, state string, cond func(Status) bool) Status {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		st := m.Status()
+		if st.State == state && (cond == nil || cond(st)) {
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	st := m.Status()
+	var lines []string
+	for _, e := range m.Log().Tail(30) {
+		lines = append(lines, e.Line)
+	}
+	t.Fatalf("state %q not reached; status %+v\nlog:\n%s", state, st, strings.Join(lines, "\n"))
+	return st
+}
+
+func launches(t *testing.T, dir string) [][]string {
+	t.Helper()
+	var out [][]string
+	for n := 1; ; n++ {
+		b, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("args-%d.json", n)))
+		if err != nil {
+			return out
+		}
+		var a []string
+		_ = json.Unmarshal(b, &a)
+		out = append(out, a)
+	}
+}
+
+func TestConnectDisconnect(t *testing.T) {
+	m, dir := newTestManager(t, "ok")
+	connect(t, m, fakePass)
+	st := waitState(t, m, Connected, func(s Status) bool { return s.RxRate > 0 })
+	if st.TunnelIP != "10.8.0.6" || st.Interface != "tun9" || st.Driver != "tun" || st.ConnectedAt == nil || st.Node.ID != "n1" || st.Owner.ID != alice.ID {
+		t.Fatalf("status: %+v", st)
+	}
+	if st.RxRate < 100000 || st.RxBytes == 0 {
+		t.Fatalf("rates: %+v", st)
+	}
+	args := launches(t, dir)[0]
+	// The service's options come after --config so they override the profile.
+	cfg := slices.Index(args, "--config")
+	ss := slices.Index(args, "--script-security")
+	if cfg != 0 || ss < cfg || args[ss+1] != "1" {
+		t.Fatalf("args: %v", args)
+	}
+	aup := slices.Index(args, "--auth-user-pass")
+	if aup < 0 || (aup+1 < len(args) && !strings.HasPrefix(args[aup+1], "--")) {
+		t.Fatalf("credentials must not be passed as a file: %v", args)
+	}
+	if slices.Contains(args, "--disable-dco") {
+		t.Fatalf("DCO disabled without reason: %v", args)
+	}
+	if _, err := m.Disconnect(alice, false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, Idle, nil)
+	if ents, _ := os.ReadDir(m.cfg.RunDir); len(ents) != 0 {
+		t.Fatalf("run dir not cleaned: %v", ents)
+	}
+	if _, err := m.Disconnect(alice, false); ipc.AsError(err).Code != "not_connected" {
+		t.Fatalf("second disconnect: %v", err)
+	}
+}
+
+func TestAuthFailedStops(t *testing.T) {
+	m, dir := newTestManager(t, "ok")
+	connect(t, m, "wrong")
+	st := waitState(t, m, Failed, nil)
+	if st.Error == nil || st.Error.Code != "auth_failed" {
+		t.Fatalf("error: %+v", st.Error)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := len(launches(t, dir)); n != 1 {
+		t.Fatalf("auth failure retried: %d launches", n)
+	}
+}
+
+func TestCompressionFallsBackToTAP(t *testing.T) {
+	m, dir := newTestManager(t, "compress")
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	l := launches(t, dir)
+	if len(l) != 2 || slices.Contains(l[0], "--disable-dco") || !slices.Contains(l[1], "--disable-dco") {
+		t.Fatalf("launches: %v", l)
+	}
+	// Remembered for the same profile: the next connect skips DCO at once.
+	m.Disconnect(alice, false)
+	waitState(t, m, Idle, nil)
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	if l := launches(t, dir); len(l) != 3 || !slices.Contains(l[2], "--disable-dco") {
+		t.Fatalf("launches after reconnect: %v", l)
+	}
+}
+
+func TestCrashReconnects(t *testing.T) {
+	m, dir := newTestManager(t, "crash-once")
+	notify, stop := m.Notify()
+	defer stop()
+	connect(t, m, fakePass)
+	sawReconnecting := false
+	deadline := time.After(10 * time.Second)
+	for !sawReconnecting {
+		select {
+		case <-notify:
+			if st := m.Status(); st.State == Reconnecting && st.Attempt == 1 && st.Error != nil && st.Error.Code == "connection_lost" {
+				sawReconnecting = true
+			}
+		case <-deadline:
+			t.Fatal("never reported reconnecting")
+		}
+	}
+	st := waitState(t, m, Connected, nil)
+	if st.Attempt != 0 || st.Error != nil {
+		t.Fatalf("after reconnect: %+v", st)
+	}
+	if n := len(launches(t, dir)); n != 2 {
+		t.Fatalf("launches: %d", n)
+	}
+}
+
+func TestOptionsErrorFails(t *testing.T) {
+	m, dir := newTestManager(t, "options")
+	connect(t, m, fakePass)
+	st := waitState(t, m, Failed, nil)
+	if st.Error.Code != "openvpn_options" || !strings.Contains(st.Error.Message, "bogus") {
+		t.Fatalf("error: %+v", st.Error)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := len(launches(t, dir)); n != 1 {
+		t.Fatalf("retried: %d", n)
+	}
+}
+
+func TestStopEscalatesWhenOpenVPNHangs(t *testing.T) {
+	m, _ := newTestManager(t, "hang")
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	start := time.Now()
+	m.Disconnect(alice, false)
+	waitState(t, m, Idle, nil)
+	if d := time.Since(start); d > 8*time.Second {
+		t.Fatalf("stop took %s", d)
+	}
+}
+
+func TestMissingOpenVPN(t *testing.T) {
+	m, _ := newTestManager(t, "ok")
+	m.cfg.OpenVPN = "/nonexistent/openvpn"
+	connect(t, m, fakePass)
+	if st := waitState(t, m, Failed, nil); st.Error.Code != "openvpn_missing" {
+		t.Fatalf("error: %+v", st.Error)
+	}
+}
+
+func TestRejectsBadRequests(t *testing.T) {
+	m, dir := newTestManager(t, "ok")
+	_, err := m.Connect(alice, ConnectRequest{Profile: testProfile + "up /tmp/x.sh\n", Username: "a", Password: "b"})
+	e := ipc.AsError(err)
+	if e.Code != "profile_rejected" || !strings.Contains(e.Message, "up") {
+		t.Fatalf("denylist: %v", err)
+	}
+	_, err = m.Connect(alice, ConnectRequest{Profile: testProfile, Username: "a", Password: "b\nhold release"})
+	if ipc.AsError(err).Code != "invalid_request" {
+		t.Fatalf("injection: %v", err)
+	}
+	if len(launches(t, dir)) != 0 || m.Status().State != Idle {
+		t.Fatal("a rejected request started OpenVPN")
+	}
+}
+
+func TestOwnership(t *testing.T) {
+	m, dir := newTestManager(t, "ok")
+	bob := Owner{ID: "1002", Name: "bob"}
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	_, err := m.Connect(bob, ConnectRequest{Profile: testProfile, Username: fakeUser, Password: fakePass})
+	if e := ipc.AsError(err); e.Code != "busy" {
+		t.Fatalf("bob connect: %v", err)
+	}
+	if _, err := m.Disconnect(bob, false); ipc.AsError(err).Code != "forbidden" {
+		t.Fatalf("bob disconnect: %v", err)
+	}
+	// The owner switches nodes: the old process stops, a new one starts.
+	if _, err := m.Connect(alice, ConnectRequest{Profile: testProfile, Username: fakeUser, Password: fakePass, Node: Node{ID: "n2", Name: "Node 2"}}); err != nil {
+		t.Fatal(err)
+	}
+	st := waitState(t, m, Connected, func(s Status) bool { return s.Node.ID == "n2" })
+	if st.Owner.ID != alice.ID || len(launches(t, dir)) != 2 {
+		t.Fatalf("switch: %+v", st)
+	}
+	// An administrator may stop someone else's tunnel.
+	if _, err := m.Disconnect(bob, true); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, Idle, nil)
+}
+
+func TestParseMgmt(t *testing.T) {
+	ev, ok := parseMgmt("ENTER PASSWORD:SUCCESS: password is correct")
+	if ok {
+		t.Fatalf("not a notification: %+v", ev)
+	}
+	ev, _ = parseMgmt(">STATE:1700000000,CONNECTED,SUCCESS,10.8.0.6,198.51.100.7,1194,,\r")
+	if ev.Kind != "state" || ev.State != "CONNECTED" || ev.TunIP != "10.8.0.6" || ev.Remote != "198.51.100.7" {
+		t.Fatalf("state: %+v", ev)
+	}
+	ev, _ = parseMgmt(">BYTECOUNT:123,456")
+	if ev.Kind != "bytecount" || ev.Rx != 123 || ev.Tx != 456 {
+		t.Fatalf("bytecount: %+v", ev)
+	}
+	ev, _ = parseMgmt(">PASSWORD:Need 'Private Key' password")
+	if ev.Kind != "password-other" {
+		t.Fatalf("password: %+v", ev)
+	}
+	if q := quote(`a"b\c`); q != `"a\"b\\c"` {
+		t.Fatalf("quote: %s", q)
+	}
+}
+
+func TestParseDevice(t *testing.T) {
+	cases := map[string][2]string{
+		"TUN/TAP device tun0 opened": {"tun0", "tun"},
+		"Opened utun device utun5":   {"utun5", "tun"},
+		`TAP-WIN32 device [OpenVPN TAP-Windows6] opened: \\.\Global\{AB}.tap`: {"OpenVPN TAP-Windows6", "tap"},
+		"ovpn-dco device [OpenVPN Data Channel Offload] opened":               {"OpenVPN Data Channel Offload", "dco"},
+		"DCO device tun0 opened":            {"tun0", "dco"},
+		"Initialization Sequence Completed": {"", ""},
+	}
+	for line, want := range cases {
+		if i, d := parseDevice(line); i != want[0] || d != want[1] {
+			t.Errorf("%q: got %q %q", line, i, d)
+		}
+	}
+}

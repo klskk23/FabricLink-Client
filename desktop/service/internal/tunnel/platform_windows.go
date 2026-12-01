@@ -1,0 +1,90 @@
+package tunnel
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync/atomic"
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+func defaultRunDir() string  { return `C:\ProgramData\FabricLink\run` }
+func defaultOpenVPN() string { return `C:\Program Files\FabricLink\openvpn\bin\openvpn.exe` }
+
+// platformArgs: no scripts at all.
+func platformArgs() []string { return []string{"--script-security", "1"} }
+
+// runDirSDDL: SYSTEM and Administrators only, not inherited from ProgramData
+// (which lets ordinary users read and create files).
+const runDirSDDL = "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// ensureRunDir creates dir and resets its owner and DACL, also when someone
+// created it beforehand.
+func ensureRunDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString(runDirSDDL)
+	if err != nil {
+		return err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		owner, nil, dacl, nil)
+}
+
+// newMgmtEndpoint: OpenVPN on Windows only offers TCP for the management
+// interface, so it listens on loopback with a one-time password stored in the
+// private run directory.
+func newMgmtEndpoint(dir string, n int64) (*mgmtEndpoint, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	pw := hex.EncodeToString(b)
+	pwFile := filepath.Join(dir, fmt.Sprintf("mgmt-%d.pw", n))
+	if err := os.WriteFile(pwFile, []byte(pw+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	return &mgmtEndpoint{
+		args:    []string{"--management", "127.0.0.1", strconv.Itoa(port), pwFile},
+		network: "tcp", addr: "127.0.0.1:" + strconv.Itoa(port), password: pw,
+		cleanup: func() { _ = os.Remove(pwFile) },
+	}, nil
+}
+
+var eventSeq atomic.Int64
+
+// newCommand adds a named exit event (--service) so OpenVPN can also be stopped
+// gracefully without the management interface, and hides its console.
+func newCommand(bin string, args []string) (*exec.Cmd, func(*exec.Cmd) error, func(), error) {
+	name := fmt.Sprintf("fabriclink_exit_%d_%d", os.Getpid(), eventSeq.Add(1))
+	ev, err := windows.CreateEvent(nil, 1, 0, windows.StringToUTF16Ptr(name))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cmd := exec.Command(bin, append(args, "--service", name, "0")...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	return cmd, func(*exec.Cmd) error { return windows.SetEvent(ev) }, func() { windows.CloseHandle(ev) }, nil
+}

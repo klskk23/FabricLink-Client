@@ -1,0 +1,138 @@
+//go:build linux || darwin
+
+package tunnel
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// The test binary doubles as a fake OpenVPN: TestMain sets fakeEnv, so the
+// manager's child processes (os.Args[0]) run fakeOpenVPN instead of tests.
+const fakeEnv = "FABRICLINK_FAKE_OPENVPN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeEnv) == "1" {
+		os.Exit(fakeOpenVPN())
+	}
+	os.Setenv(fakeEnv, "1")
+	os.Exit(m.Run())
+}
+
+// fake scenario control, set per test through the environment:
+//
+//	FAKE_DIR       records args-<n>.json per launch
+//	FAKE_SCENARIO  ok | compress | crash-once | options | hang
+const (
+	fakeUser = "alice"
+	fakePass = `pa"ss\word`
+)
+
+func fakeOpenVPN() int {
+	dir := os.Getenv("FAKE_DIR")
+	n := 1
+	for ; ; n++ {
+		if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("args-%d.json", n))); os.IsNotExist(err) {
+			break
+		}
+	}
+	b, _ := json.Marshal(os.Args[1:])
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("args-%d.json", n)), b, 0o600)
+	scenario := os.Getenv("FAKE_SCENARIO")
+	args := strings.Join(os.Args[1:], " ")
+	noDCO := strings.Contains(args, "--disable-dco")
+
+	fmt.Println("OpenVPN 2.7.0 fake")
+	if scenario == "options" {
+		fmt.Println("Options error: Unrecognized option or missing or extra parameter(s) in profile.ovpn:3: bogus (2.7.0)")
+		return 1
+	}
+	var sock string
+	for i, a := range os.Args {
+		if a == "--management" && i+1 < len(os.Args) {
+			sock = os.Args[i+1]
+		}
+	}
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		fmt.Println("fake: listen:", err)
+		return 1
+	}
+	defer l.Close()
+	sig := make(chan os.Signal, 1)
+	if scenario == "hang" {
+		signal.Ignore(syscall.SIGTERM)
+	} else {
+		signal.Notify(sig, syscall.SIGTERM)
+	}
+	go func() {
+		<-sig
+		fmt.Println("SIGTERM[hard,] received, process exiting")
+		os.Exit(0)
+	}()
+	c, err := l.Accept()
+	if err != nil {
+		return 1
+	}
+	w := func(s string) { fmt.Fprint(c, s+"\r\n") }
+	w(">INFO:OpenVPN Management Interface Version 5 -- type 'help' for more info")
+	w(">HOLD:Waiting for hold release:0")
+	sc := bufio.NewScanner(c)
+	var user string
+	for sc.Scan() {
+		cmd := sc.Text()
+		switch {
+		case cmd == "hold release":
+			w("SUCCESS: hold release succeeded")
+			w(">STATE:1,WAIT,,,,,,")
+			w(">PASSWORD:Need 'Auth' username/password")
+		case strings.HasPrefix(cmd, `username "Auth" `):
+			user, _ = strconv.Unquote(strings.TrimPrefix(cmd, `username "Auth" `))
+		case strings.HasPrefix(cmd, `password "Auth" `):
+			pass, _ := strconv.Unquote(strings.TrimPrefix(cmd, `password "Auth" `))
+			if user != fakeUser || pass != fakePass {
+				w(">PASSWORD:Verification Failed: 'Auth'")
+				fmt.Println("AUTH: Received control message: AUTH_FAILED")
+				fmt.Println("Exiting due to fatal error")
+				return 1
+			}
+			if scenario == "compress" && !noDCO {
+				fmt.Println("DCO version: 2.8.2")
+				fmt.Println("ERROR: " + compressionRejected)
+				continue
+			}
+			fmt.Println("TUN/TAP device tun9 opened")
+			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
+			if scenario == "crash-once" && n == 1 {
+				time.Sleep(200 * time.Millisecond)
+				fmt.Println("fake: crashing")
+				return 1
+			}
+			go func() {
+				var rx, tx uint64
+				for {
+					rx, tx = rx+50000, tx+20000
+					w(fmt.Sprintf(">BYTECOUNT:%d,%d", rx, tx))
+					time.Sleep(100 * time.Millisecond)
+				}
+			}()
+		case cmd == "signal SIGTERM":
+			if scenario == "hang" {
+				continue
+			}
+			fmt.Println("SIGTERM[hard,] received, process exiting")
+			return 0
+		}
+	}
+	return 0
+}

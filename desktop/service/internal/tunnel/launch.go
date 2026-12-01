@@ -1,0 +1,258 @@
+package tunnel
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+var errOpenVPNMissing = errors.New("OpenVPN is not installed")
+
+// compressionRejected is OpenVPN's message when a DCO session receives pushed
+// compression framing it cannot apply (FancyWAN pushes `comp-lzo no`).
+const compressionRejected = "server pushed compression settings that are not allowed"
+
+var (
+	devBracket = regexp.MustCompile(`device \[([^\]]+)\] opened`)                  // Windows TAP / DCO
+	devPlain   = regexp.MustCompile(`(?:TUN/TAP device|Opened utun device) (\S+)`) // Linux / macOS
+)
+
+// outcome is how one OpenVPN process ended.
+type outcome struct {
+	connected       bool
+	authFailed      bool
+	compression     bool
+	unsupportedAuth string
+	optionsError    string
+	startErr        error
+	exitErr         error
+}
+
+// launch runs one OpenVPN process until it exits or the session is stopped.
+func (m *Manager) launch(s *session) (o outcome) {
+	dir := m.cfg.RunDir
+	if err := ensureRunDir(dir); err != nil {
+		o.startErr = fmt.Errorf("prepare %s: %w", dir, err)
+		return
+	}
+	m.mu.Lock()
+	m.seq++
+	n := m.seq
+	m.mu.Unlock()
+	prof := filepath.Join(dir, fmt.Sprintf("profile-%d.ovpn", n))
+	if err := os.WriteFile(prof, []byte(s.profile), 0o600); err != nil {
+		o.startErr = err
+		return
+	}
+	defer os.Remove(prof)
+	ep, err := newMgmtEndpoint(dir, n)
+	if err != nil {
+		o.startErr = err
+		return
+	}
+	defer ep.cleanup()
+
+	// Options after --config override the profile: the service decides
+	// script-security, credentials handling and the control interface.
+	args := []string{"--config", prof}
+	args = append(args, platformArgs()...)
+	args = append(args, "--auth-retry", "none", "--auth-user-pass",
+		"--management-query-passwords", "--management-hold", "--suppress-timestamps")
+	args = append(args, ep.args...)
+	if s.noDCO {
+		args = append(args, "--disable-dco")
+	}
+	p, err := startOpenVPN(m.cfg.OpenVPN, args)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = fmt.Errorf("%w (%s)", errOpenVPNMissing, m.cfg.OpenVPN)
+		}
+		o.startErr = err
+		return
+	}
+	if s.noDCO {
+		m.logf("starting OpenVPN without DCO")
+	}
+
+	var mu sync.Mutex // guards o while the process runs
+	localStop := make(chan struct{})
+	var stopOnce sync.Once
+	stopLocal := func() { stopOnce.Do(func() { close(localStop) }) }
+
+	exited := make(chan struct{})
+	go func() {
+		sc := bufio.NewScanner(p.out)
+		sc.Buffer(make([]byte, 16<<10), 1<<20)
+		for sc.Scan() {
+			line := sc.Text()
+			m.cfg.Log.Add(line)
+			mu.Lock()
+			switch {
+			case strings.Contains(line, compressionRejected):
+				o.compression = true
+				stopLocal()
+			case strings.Contains(line, "Options error:"):
+				if o.optionsError == "" {
+					o.optionsError = strings.TrimSpace(line)
+				}
+			case strings.Contains(line, "AUTH_FAILED"):
+				o.authFailed = true
+			}
+			mu.Unlock()
+			if iface, driver := parseDevice(line); iface != "" {
+				m.update(s, func(st *Status) { st.Interface, st.Driver = iface, driver })
+			}
+		}
+		err := p.wait()
+		mu.Lock()
+		o.exitErr = err
+		mu.Unlock()
+		close(exited)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	go func() {
+		select {
+		case <-exited:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	mg, err := dialMgmt(ctx, ep.network, ep.addr, ep.password)
+	cancel()
+	if err != nil {
+		select {
+		case <-exited:
+		default:
+			m.logf("cannot reach the OpenVPN management interface: %v", err)
+			p.terminate()
+		}
+	} else {
+		defer mg.close()
+		var last struct {
+			at     time.Time
+			rx, tx uint64
+		}
+		go mg.read(func(ev mgmtEvent) {
+			switch ev.Kind {
+			case "hold":
+				for _, c := range []string{"state on", "bytecount 1", "hold off", "hold release"} {
+					_ = mg.send(c)
+				}
+			case "password-need":
+				_ = mg.send("username \"Auth\" " + quote(s.user))
+				_ = mg.send("password \"Auth\" " + quote(s.pass))
+			case "password-failed":
+				mu.Lock()
+				o.authFailed = true
+				mu.Unlock()
+			case "password-other":
+				mu.Lock()
+				o.unsupportedAuth = ev.Text
+				mu.Unlock()
+				stopLocal()
+			case "state":
+				switch ev.State {
+				case "CONNECTED":
+					mu.Lock()
+					o.connected = true
+					mu.Unlock()
+					now := time.Now()
+					m.update(s, func(st *Status) {
+						st.State, st.TunnelIP, st.Attempt, st.Error = Connected, ev.TunIP, 0, nil
+						if st.ConnectedAt == nil {
+							st.ConnectedAt = &now
+						}
+					})
+				case "RECONNECTING":
+					m.update(s, func(st *Status) {
+						if st.State != Disconnecting {
+							st.State, st.Error, st.RxRate, st.TxRate = Reconnecting, nil, 0, 0
+						}
+					})
+				}
+			case "bytecount":
+				// OpenVPN reports every second ("bytecount 1"); rates are
+				// measured over at least half a second.
+				now := time.Now()
+				if last.at.IsZero() || ev.Rx < last.rx || ev.Tx < last.tx {
+					last.at, last.rx, last.tx = now, ev.Rx, ev.Tx
+					m.update(s, func(st *Status) { st.RxBytes, st.TxBytes = ev.Rx, ev.Tx })
+					return
+				}
+				dt := now.Sub(last.at).Seconds()
+				if dt < 0.5 {
+					m.update(s, func(st *Status) { st.RxBytes, st.TxBytes = ev.Rx, ev.Tx })
+					return
+				}
+				rr, tr := uint64(float64(ev.Rx-last.rx)/dt), uint64(float64(ev.Tx-last.tx)/dt)
+				last.at, last.rx, last.tx = now, ev.Rx, ev.Tx
+				m.update(s, func(st *Status) { st.RxBytes, st.TxBytes, st.RxRate, st.TxRate = ev.Rx, ev.Tx, rr, tr })
+			case "fatal":
+				m.logf("OpenVPN fatal error: %s", ev.Text)
+			}
+		})
+	}
+
+	select {
+	case <-exited:
+	case <-s.stop:
+		m.stopProcess(p, mg, exited)
+	case <-localStop:
+		m.stopProcess(p, mg, exited)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return o
+}
+
+// stopProcess asks OpenVPN to exit (so it removes its routes), then escalates.
+func (m *Manager) stopProcess(p *process, mg *mgmt, exited <-chan struct{}) {
+	if mg != nil {
+		_ = mg.send("signal SIGTERM")
+	} else {
+		p.terminate()
+	}
+	select {
+	case <-exited:
+		return
+	case <-time.After(m.cfg.StopTimeout):
+	}
+	m.logf("OpenVPN did not stop in time; terminating")
+	p.terminate()
+	select {
+	case <-exited:
+		return
+	case <-time.After(5 * time.Second):
+	}
+	p.kill()
+	<-exited
+}
+
+// parseDevice recognises the line naming the tunnel interface.
+func parseDevice(line string) (iface, driver string) {
+	if mm := devBracket.FindStringSubmatch(line); mm != nil {
+		if strings.Contains(line, "ovpn-dco") || strings.Contains(mm[1], "Data Channel Offload") {
+			return mm[1], "dco"
+		}
+		return mm[1], "tap"
+	}
+	if mm := devPlain.FindStringSubmatch(line); mm != nil {
+		return mm[1], "tun"
+	}
+	if strings.Contains(line, "DCO device ") && strings.Contains(line, " opened") {
+		f := strings.Fields(line[strings.Index(line, "DCO device ")+len("DCO device "):])
+		if len(f) > 0 {
+			return f[0], "dco"
+		}
+	}
+	return "", ""
+}
