@@ -11,9 +11,15 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 jobs=$(sysctl -n hw.ncpu)
 
 fetch() { # fetch NAME → extracted source dir on stdout
-  local url sha file
-  url=$(pin "$1_URL"); sha=$(pin "$1_SHA256"); file="$work/$(basename "$url")"
-  [ -f "$file" ] || curl -fsSL "$url" -o "$file"
+  # NAME_URL may list mirrors; the pinned hash decides what is accepted.
+  local urls sha file u
+  urls=$(pin "$1_URL"); sha=$(pin "$1_SHA256"); file="$work/$(basename "${urls%% *}")"
+  if [ ! -f "$file" ]; then
+    for u in $urls; do
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "$u" -o "$file" && break
+      echo "download failed: $u" >&2; rm -f "$file"
+    done
+  fi
   echo "$sha  $file" | shasum -a 256 -c - >&2
   tar -xzf "$file" -C "$work"
   echo "$work/$(tar -tzf "$file" | head -1 | cut -d/ -f1)"
