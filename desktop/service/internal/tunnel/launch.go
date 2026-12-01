@@ -290,10 +290,13 @@ func (m *Manager) stopProcess(p *process, mg *mgmt, exited <-chan struct{}) {
 // parseDevice recognises the line naming the tunnel interface.
 func parseDevice(line string) (iface, driver string) {
 	if mm := devBracket.FindStringSubmatch(line); mm != nil {
-		if strings.Contains(line, "ovpn-dco") || strings.Contains(mm[1], "Data Channel Offload") {
+		switch lower := strings.ToLower(line); {
+		case strings.Contains(lower, "ovpn-dco") || strings.Contains(lower, "data channel offload"):
 			return mm[1], "dco"
+		case strings.Contains(lower, "tap"):
+			return mm[1], "tap"
 		}
-		return mm[1], "tap"
+		return mm[1], "tun" // e.g. macOS utun
 	}
 	if mm := devPlain.FindStringSubmatch(line); mm != nil {
 		return mm[1], "tun"
