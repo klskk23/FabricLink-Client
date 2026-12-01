@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.kotlin/
+*.keystore
+*.jks
+ovpn3/out/
+ovpn3/build/
+ovpn3/build.log
