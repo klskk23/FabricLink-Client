@@ -1,0 +1,462 @@
+//! FabricLink desktop app (Tauri). The Rust side owns everything sensitive or
+//! long-lived: the client API, the keychain, settings, the connection to the
+//! background service and the tray. The UI calls the commands below and
+//! listens to the "app://state" and "service://event" events.
+
+mod api;
+mod error;
+mod keychain;
+mod service;
+mod store;
+mod tray;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::Mutex;
+
+use error::{AppError, Result};
+use service::{Notice, ServiceClient};
+use store::Store;
+
+/// Default client API address, set at build time (the product domain is not
+/// in the repository).
+pub const DEFAULT_SERVER: &str = match option_env!("FABRICLINK_DEFAULT_SERVER") {
+    Some(s) => s,
+    None => "https://api.example.com",
+};
+
+/// Node list refresh interval.
+const REFRESH_EVERY: Duration = Duration::from_secs(30 * 60);
+
+/// Launch argument used by the login item (autostart plugin).
+const AUTOSTART_ARG: &str = "--autostart";
+
+pub struct App {
+    store: Mutex<Store>,
+    http: reqwest::Client,
+    service: Arc<ServiceClient>,
+    /// Service availability and the reason it is unavailable.
+    service_state: std::sync::Mutex<(bool, Option<AppError>)>,
+    /// Last status pushed by the service.
+    status: std::sync::Mutex<Value>,
+    /// Enterprise code accepted in step 1 of onboarding, with its nodes.
+    pending: Mutex<Option<(String, String, api::Profiles)>>,
+    refresh_error: std::sync::Mutex<Option<AppError>>,
+}
+
+/// Node as shown to the UI (no config).
+#[derive(Serialize, Clone)]
+struct NodeView {
+    id: String,
+    name: String,
+    offline: bool,
+    updated_at: String,
+}
+
+#[derive(Serialize, Clone)]
+struct AppView {
+    onboarded: bool,
+    enterprise: Option<String>,
+    username: Option<String>,
+    server: String,
+    nodes: Vec<NodeView>,
+    selected_node: Option<String>,
+    auto_connect: bool,
+    last_refresh: Option<u64>,
+    refresh_error: Option<AppError>,
+    service_up: bool,
+    service_error: Option<AppError>,
+    status: Value,
+    version: &'static str,
+}
+
+impl App {
+    async fn view(&self) -> AppView {
+        let st = self.store.lock().await;
+        let s = &st.settings;
+        let (up, serr) = self.service_state.lock().unwrap().clone();
+        AppView {
+            onboarded: s.onboarded(),
+            enterprise: s.enterprise.clone(),
+            username: s.username.clone(),
+            server: s.server.clone().unwrap_or_else(|| DEFAULT_SERVER.into()),
+            nodes: s
+                .nodes
+                .iter()
+                .map(|n| NodeView { id: n.id.clone(), name: n.name.clone(), offline: n.offline, updated_at: n.updated_at.clone() })
+                .collect(),
+            selected_node: s.selected_node.clone(),
+            auto_connect: s.auto_connect,
+            last_refresh: s.last_refresh,
+            refresh_error: self.refresh_error.lock().unwrap().clone(),
+            service_up: up,
+            service_error: serr,
+            status: self.status.lock().unwrap().clone(),
+            version: env!("CARGO_PKG_VERSION"),
+        }
+    }
+
+    fn server_of(s: &store::Settings) -> String {
+        s.server.clone().unwrap_or_else(|| DEFAULT_SERVER.into())
+    }
+
+    /// Fetches the enterprise's nodes, trying the pre-migration address when
+    /// the current one cannot be reached, and saves the result.
+    async fn refresh(&self) -> Result<()> {
+        let (ent, server, previous) = {
+            let st = self.store.lock().await;
+            let s = &st.settings;
+            let Some(ent) = s.enterprise.clone() else {
+                return Err(AppError::new("not_onboarded", "no enterprise"));
+            };
+            (ent, Self::server_of(s), s.previous_server.clone())
+        };
+        let mut res = api::fetch_profiles(&self.http, &server, &ent).await;
+        if let (Err(e), Some(prev)) = (&res, &previous) {
+            if e.code.starts_with("network_") {
+                res = api::fetch_profiles(&self.http, prev, &ent).await;
+            }
+        }
+        let mut st = self.store.lock().await;
+        match res {
+            Ok(p) => {
+                st.settings.apply_profiles(&p);
+                if let Some(m) = &p.migration {
+                    if st.settings.apply_migration(&m.base_url) {
+                        log::info!("server address migrated to {}", m.base_url);
+                    }
+                }
+                st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+                *self.refresh_error.lock().unwrap() = None;
+                Ok(())
+            }
+            Err(e) => {
+                *self.refresh_error.lock().unwrap() = Some(e.clone());
+                Err(e)
+            }
+        }
+    }
+
+    async fn connect(&self, node_id: Option<String>) -> Result<Value> {
+        let (node, ent, user) = {
+            let mut st = self.store.lock().await;
+            let s = &mut st.settings;
+            let (Some(ent), Some(user)) = (s.enterprise.clone(), s.username.clone()) else {
+                return Err(AppError::new("not_onboarded", "sign in first"));
+            };
+            let id = node_id.or_else(|| s.selected_node.clone()).ok_or_else(|| AppError::new("no_node", "no node selected"))?;
+            let node = s.nodes.iter().find(|n| n.id == id).cloned().ok_or_else(|| AppError::new("no_node", "unknown node"))?;
+            if node.offline {
+                return Err(AppError::new("node_offline", "this node has been removed by the administrator"));
+            }
+            if s.selected_node.as_deref() != Some(&id) {
+                s.selected_node = Some(id);
+                let _ = st.save();
+            }
+            (node, ent, user)
+        };
+        let password = keychain::load(&ent, &user)?;
+        self.service
+            .call(
+                "connect",
+                json!({"profile": node.config, "username": user, "password": password,
+                       "node": {"id": node.id, "name": node.name}}),
+            )
+            .await
+    }
+}
+
+impl App {
+    pub async fn disconnect(handle: &AppHandle) -> Result<Value> {
+        handle.state::<App>().service.call("disconnect", Value::Null).await
+    }
+}
+
+async fn emit_state(app: &AppHandle) {
+    let a = app.state::<App>();
+    let v = a.view().await;
+    tray::update(app, &v.status);
+    let _ = app.emit("app://state", v);
+}
+
+// ---- commands -------------------------------------------------------------
+
+#[tauri::command]
+async fn get_state(app: State<'_, App>) -> Result<AppView> {
+    Ok(app.view().await)
+}
+
+/// Onboarding step 1: check the enterprise code against the server.
+#[tauri::command]
+async fn onboard_enterprise(app: State<'_, App>, code: String) -> Result<usize> {
+    let code = code.trim().to_string();
+    if code.is_empty() {
+        return Err(AppError::new("invalid_enterprise", "enter an enterprise code"));
+    }
+    let server = App::server_of(&app.store.lock().await.settings);
+    let p = api::fetch_profiles(&app.http, &server, &code).await?;
+    let n = p.nodes.len();
+    *app.pending.lock().await = Some((code, server, p));
+    Ok(n)
+}
+
+/// Onboarding step 2: store the VPN credentials and finish.
+#[tauri::command]
+async fn onboard_credentials(handle: AppHandle, app: State<'_, App>, username: String, password: String) -> Result<()> {
+    let username = username.trim().to_string();
+    if username.is_empty() || password.is_empty() {
+        return Err(AppError::new("invalid_credentials", "enter the username and password"));
+    }
+    let Some((code, server, profiles)) = app.pending.lock().await.take() else {
+        return Err(AppError::new("not_onboarded", "enter the enterprise code first"));
+    };
+    keychain::save(&code, &username, &password)?;
+    {
+        let mut st = app.store.lock().await;
+        let auto = st.settings.auto_connect;
+        st.settings = store::Settings {
+            server: Some(server),
+            enterprise: Some(code),
+            username: Some(username),
+            auto_connect: auto,
+            ..Default::default()
+        };
+        st.settings.apply_profiles(&profiles);
+        if let Some(m) = &profiles.migration {
+            st.settings.apply_migration(&m.base_url);
+        }
+        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+    }
+    emit_state(&handle).await;
+    Ok(())
+}
+
+/// Changes the saved password (e.g. after "wrong password").
+#[tauri::command]
+async fn update_password(app: State<'_, App>, password: String) -> Result<()> {
+    let st = app.store.lock().await;
+    let (Some(ent), Some(user)) = (st.settings.enterprise.as_deref(), st.settings.username.as_deref()) else {
+        return Err(AppError::new("not_onboarded", "sign in first"));
+    };
+    keychain::save(ent, user, &password)
+}
+
+#[tauri::command]
+async fn refresh_nodes(handle: AppHandle, app: State<'_, App>) -> Result<()> {
+    let r = app.refresh().await;
+    emit_state(&handle).await;
+    r
+}
+
+#[tauri::command]
+async fn select_node(handle: AppHandle, app: State<'_, App>, id: String) -> Result<()> {
+    {
+        let mut st = app.store.lock().await;
+        if !st.settings.nodes.iter().any(|n| n.id == id) {
+            return Err(AppError::new("no_node", "unknown node"));
+        }
+        st.settings.selected_node = Some(id);
+        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+    }
+    emit_state(&handle).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn vpn_connect(app: State<'_, App>, node_id: Option<String>) -> Result<Value> {
+    app.connect(node_id).await
+}
+
+#[tauri::command]
+async fn vpn_disconnect(handle: AppHandle) -> Result<Value> {
+    App::disconnect(&handle).await
+}
+
+/// Read-only service calls and diagnostics; connecting goes through vpn_connect.
+#[tauri::command]
+async fn service_call(app: State<'_, App>, method: String, params: Option<Value>) -> Result<Value> {
+    let allowed = matches!(method.as_str(), "hello" | "status" | "logs") || method.starts_with("diag.");
+    if !allowed {
+        return Err(AppError::new("forbidden", format!("{method} is not available here")));
+    }
+    app.service.call(&method, params.unwrap_or(Value::Null)).await
+}
+
+#[tauri::command]
+async fn set_auto_connect(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Result<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = handle.autolaunch();
+    let r = if enabled { al.enable() } else { al.disable() };
+    r.map_err(|e| AppError::new("autostart", e.to_string()))?;
+    {
+        let mut st = app.store.lock().await;
+        st.settings.auto_connect = enabled;
+        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+    }
+    emit_state(&handle).await;
+    Ok(())
+}
+
+/// Switch account / sign out: disconnect our tunnel, forget the password and
+/// the enterprise.
+#[tauri::command]
+async fn logout(handle: AppHandle, app: State<'_, App>) -> Result<()> {
+    let is_owner = app.status.lock().unwrap().get("is_owner").and_then(Value::as_bool).unwrap_or(false);
+    if is_owner {
+        let _ = app.service.call("disconnect", Value::Null).await;
+    }
+    {
+        let mut st = app.store.lock().await;
+        if let (Some(ent), Some(user)) = (st.settings.enterprise.clone(), st.settings.username.clone()) {
+            keychain::delete(&ent, &user)?;
+        }
+        let server = st.settings.server.take();
+        if st.settings.auto_connect {
+            use tauri_plugin_autostart::ManagerExt;
+            let _ = handle.autolaunch().disable();
+        }
+        // Keep a migrated server address: it applies to every enterprise.
+        st.settings = store::Settings { server, ..Default::default() };
+        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+    }
+    *app.pending.lock().await = None;
+    *app.refresh_error.lock().unwrap() = None;
+    emit_state(&handle).await;
+    Ok(())
+}
+
+// ---- setup ----------------------------------------------------------------
+
+fn on_service_notice(handle: &AppHandle, n: Notice) {
+    let a = handle.state::<App>();
+    match n {
+        Notice::Available(up, err) => {
+            let changed = {
+                let mut s = a.service_state.lock().unwrap();
+                let changed = s.0 != up || s.1.as_ref().map(|e| &e.code) != err.as_ref().map(|e| &e.code);
+                *s = (up, err);
+                changed
+            };
+            if changed {
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move { emit_state(&h).await });
+            }
+        }
+        Notice::Event(ev, data) => {
+            if ev == "status" {
+                *a.status.lock().unwrap() = data.clone();
+                tray::update(handle, &data);
+            }
+            let _ = handle.emit("service://event", json!({"event": ev, "data": data}));
+        }
+    }
+}
+
+/// Connects the selected node once the service is available (login item).
+async fn auto_connect(handle: AppHandle) {
+    let a = handle.state::<App>();
+    if !a.store.lock().await.settings.auto_connect {
+        return;
+    }
+    for _ in 0..60 {
+        if a.service_state.lock().unwrap().0 {
+            let status = a.status.lock().unwrap().get("state").and_then(Value::as_str).unwrap_or("idle").to_string();
+            if status == "idle" || status == "failed" {
+                if let Err(e) = a.connect(None).await {
+                    log::warn!("auto-connect: {e}");
+                }
+            }
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+pub fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let dir = app.path().app_data_dir()?;
+            let mut store = Store::open(&dir);
+            if let Ok(s) = std::env::var("FABRICLINK_SERVER") {
+                // Development/testing override of the server address.
+                store.settings.server = Some(s);
+            }
+            let h = handle.clone();
+            let svc = ServiceClient::start(move |n| on_service_notice(&h, n));
+            app.manage(App {
+                store: Mutex::new(store),
+                http: api::client(None),
+                service: svc,
+                service_state: std::sync::Mutex::new((false, None)),
+                status: std::sync::Mutex::new(json!({"state": "idle"})),
+                pending: Mutex::new(None),
+                refresh_error: std::sync::Mutex::new(None),
+            });
+            tray::create(&handle)?;
+
+            // Periodic refresh (also right away).
+            let h = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let a = h.state::<App>();
+                    if a.store.lock().await.settings.onboarded() {
+                        if let Err(e) = a.refresh().await {
+                            log::warn!("refresh: {e}");
+                        }
+                        emit_state(&h).await;
+                    }
+                    tokio::time::sleep(REFRESH_EVERY).await;
+                }
+            });
+
+            let autostarted = std::env::args().any(|a| a == AUTOSTART_ARG);
+            if autostarted {
+                tauri::async_runtime::spawn(auto_connect(handle.clone()));
+            } else {
+                show_main(&handle);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps FabricLink in the tray.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            onboard_enterprise,
+            onboard_credentials,
+            update_password,
+            refresh_nodes,
+            select_node,
+            vpn_connect,
+            vpn_disconnect,
+            service_call,
+            set_auto_connect,
+            logout,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running FabricLink");
+}
