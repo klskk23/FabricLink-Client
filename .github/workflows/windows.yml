@@ -1,18 +1,11 @@
 # Windows installer: build (signed) and an end-to-end test on a clean runner.
-# Manual (the test connects to the shared test node); while the installer is
-# being developed on m2 it also runs on pushes that touch installer files,
-# because workflow_dispatch needs the workflow on the default branch.
+# Manual or from the release workflow: the test connects to the shared test
+# node.
 name: windows
 
 on:
   workflow_dispatch:
   workflow_call:
-  push:
-    branches: [m2]
-    paths:
-      - .github/workflows/windows.yml
-      - desktop/app/**
-      - desktop/service/**
 
 permissions:
   contents: read

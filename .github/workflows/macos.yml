@@ -1,20 +1,12 @@
-# macOS package: build (OpenVPN from source, universal binaries, ad-hoc
-# signatures) and an end-to-end test on a clean runner. Manual (the test
-# connects to the shared test node); while S4 is developed on m2 it also runs
-# on pushes that touch the desktop code, because workflow_dispatch needs the
-# workflow on the default branch.
+# macOS package: build (OpenVPN from source, universal binaries, Developer ID
+# signatures when configured) and an end-to-end test on a clean runner.
+# Manual or from the release workflow: the test connects to the shared test
+# node.
 name: macos
 
 on:
   workflow_dispatch:
   workflow_call:
-  push:
-    branches: [m2]
-    paths:
-      - .github/workflows/macos.yml
-      - desktop/macos/**
-      - desktop/app/**
-      - desktop/service/**
 
 permissions:
   contents: read
