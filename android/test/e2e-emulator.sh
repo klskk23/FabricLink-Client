@@ -89,6 +89,14 @@ if ! wait_for "^CONNECT" 15; then # the first launch after boot is occasionally 
   echo "connect launch not seen; am start said: $(grep -E 'Status|Error|Warning' "$WORK/am.out" | tr '\n' ' ')"
   cmd connect
 fi
+wait_for "^CONNECT err=" 15
+e2e_log | grep -E "^CONNECT err=" | tail -1
+# On a freshly booted emulator the VPN appop is occasionally not applied yet.
+if e2e_log | grep -q "^CONNECT err=vpn_permission"; then
+  adb shell appops set $PKG ACTIVATE_VPN allow; sleep 3
+  adb logcat -c; cmd connect; wait_for "^CONNECT err=" 15
+  e2e_log | grep -E "^CONNECT err=" | tail -1
+fi
 check "connect request accepted" wait_for "CONNECT err=none" 15
 if wait_for "STATE state=(connected|failed)" 90; then :; fi
 e2e_log | grep -E "^STATE" | sed -E 's/ (connected_at|rx|tx|rx_rate|tx_rate)=[^ ]*//g' | mask
