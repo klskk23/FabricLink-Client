@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, LogOut, RefreshCw } from "lucide-react";
+import { LogOut, RefreshCw } from "lucide-react";
 import { api, toAppError } from "../bridge";
 import { Button, Card, CardTitle, ConfirmDialog, ErrorText, Switch } from "../components/ui";
 import { Page } from "../components/Page";
@@ -8,7 +8,6 @@ import { UpdateDialog, describeUpdateError } from "../components/Update";
 import { describeError } from "../lib/errors";
 import { useAppState, useView } from "../state/app";
 import type { AppError, UpdateInfo } from "../types";
-import LicensesPage from "./Licenses";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -90,8 +89,6 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<AppError | null>(null);
-  const [licenses, setLicenses] = useState(false);
-  const licensesButton = useRef<HTMLButtonElement>(null);
 
   const setAuto = async (enabled: boolean) => {
     setAutoPending(enabled);
@@ -122,15 +119,9 @@ export default function SettingsPage() {
 
   const live = view.nodes.filter((n) => !n.offline).length;
 
-  const closeLicenses = () => {
-    setLicenses(false);
-    requestAnimationFrame(() => licensesButton.current?.focus());
-  };
-
   return (
     <>
-      {licenses && <LicensesPage onBack={closeLicenses} />}
-      <div hidden={licenses} className="h-full">
+      <div className="h-full">
         <Page title={t("nav.settings")}>
           <Card aria-labelledby="settings-account">
             <CardTitle id="settings-account" className="mb-2">
@@ -195,25 +186,8 @@ export default function SettingsPage() {
                   FabricLink {view.version}
                 </span>
               </Row>
-              <Row label={t("settings.server")}>
-                <span className="font-mono">{view.server}</span>
-              </Row>
             </dl>
             <UpdateCheck />
-            <div className="mt-3 border-t border-outline-variant pt-2">
-              <button
-                ref={licensesButton}
-                type="button"
-                onClick={() => setLicenses(true)}
-                className="state-layer -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{t("settings.licenses")}</span>
-                  <span className="block text-xs text-on-surface-variant">{t("settings.licensesHint")}</span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-              </button>
-            </div>
           </Card>
 
           <ConfirmDialog

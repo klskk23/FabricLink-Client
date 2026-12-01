@@ -66,7 +66,6 @@ struct AppView {
     onboarded: bool,
     enterprise: Option<String>,
     username: Option<String>,
-    server: String,
     nodes: Vec<NodeView>,
     selected_node: Option<String>,
     auto_connect: bool,
@@ -89,7 +88,6 @@ impl App {
             onboarded: s.onboarded(),
             enterprise: s.enterprise.clone(),
             username: s.username.clone(),
-            server: s.server.clone().unwrap_or_else(|| DEFAULT_SERVER.into()),
             nodes: s
                 .nodes
                 .iter()

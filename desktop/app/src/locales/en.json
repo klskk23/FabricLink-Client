@@ -212,15 +212,12 @@
     "languageHint": "FabricLink follows the system language.",
     "about": "About",
     "version": "Version",
-    "server": "Server address",
     "updates": "Updates",
     "checkUpdates": "Check for updates",
     "checking": "Checking…",
     "autoCheckHint": "FabricLink checks for updates automatically.",
     "upToDate": "FabricLink is up to date.",
-    "updatesDisabled": "This build of FabricLink doesn’t check for updates. Ask your administrator for new versions.",
-    "licenses": "Open-source licences",
-    "licensesHint": "Third-party software included with FabricLink and its licences."
+    "updatesDisabled": "This build of FabricLink doesn’t check for updates. Ask your administrator for new versions."
   },
   "updates": {
     "available": "FabricLink {version} is available.",
@@ -239,29 +236,6 @@
     "starting": "Starting the installer…",
     "startingHint": "Starting the installer… FabricLink closes in a moment. Follow the installer to finish the update.",
     "storage": "Couldn’t save the update on this computer. Check the free disk space and try again."
-  },
-  "licenses": {
-    "title": "Open-source licences",
-    "intro": "FabricLink includes the following third-party software. Select a component to read its licence.",
-    "filter": "Filter components",
-    "loading": "Loading licences…",
-    "loadFailed": "Couldn’t load the licence list.",
-    "noMatch": "No component matches the filter.",
-    "group": {
-      "bundled": "Included programs",
-      "npm": "User interface (npm packages)",
-      "rust": "App (Rust crates)",
-      "go": "Background service (Go modules)"
-    },
-    "project": "Project",
-    "source": "Source code",
-    "licence": "Licence",
-    "noText": "This package doesn’t include a licence text. See the project page for its terms.",
-    "note": {
-      "openvpn": "On macOS, FabricLink includes OpenVPN built from the source code below. On Windows, the FabricLink installer includes the official OpenVPN installer ({msi}) from OpenVPN Inc., which installs OpenVPN and the libraries it uses with their own licence information.",
-      "openvpnLibrary": "Built into OpenVPN in the macOS version of FabricLink.",
-      "lz4": "Only the LZ4 library (the lib directory, BSD-2-Clause) is included, built into OpenVPN in the macOS version of FabricLink."
-    }
   },
   "errors": {
     "enterprise_not_found": "No enterprise with this code. Check the code and try again.",

@@ -111,7 +111,6 @@ export function installMock(config: MockConfig = {}): void {
     onboarded,
     enterprise: onboarded ? (cfg.enterprise ?? "Acme0001") : null,
     username: onboarded ? (cfg.username ?? "alice") : null,
-    server: "https://api.example.com",
     nodes: onboarded ? nodes : [],
     selected_node: onboarded ? (cfg.selected === undefined ? (nodes.find((n) => !n.offline)?.id ?? null) : cfg.selected) : null,
     auto_connect: cfg.autoConnect ?? false,

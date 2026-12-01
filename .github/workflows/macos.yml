@@ -115,6 +115,7 @@ jobs:
           ls -la $FL /Applications/FabricLink.app/Contents/MacOS
           for f in $FL/fabriclink-service $FL/flctl $FL/openvpn /Applications/FabricLink.app; do codesign --verify --strict "$f" && echo "signature ok: $f"; done
           [ "$(stat -f %Su $FL/fabriclink-service)" = root ] || { echo "not root-owned"; exit 1; }
+          [ -f $FL/licenses/THIRD-PARTY-NOTICES.txt ] || { echo "third-party notices missing"; exit 1; }
           $FL/openvpn --version | head -1 || true
 
       - name: Only FabricLink programs of the console user are accepted

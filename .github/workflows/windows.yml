@@ -147,6 +147,7 @@ jobs:
             "$f signature: $($s.Status)"
             if ($s.Status -ne 'Valid') { throw "$f not signed" }
           }
+          if (-not (Test-Path (Join-Path $env:INSTDIR 'licenses\THIRD-PARTY-NOTICES.txt'))) { throw "third-party notices missing" }
           $ovpn = (Get-ItemProperty 'HKLM:\SOFTWARE\OpenVPN').exe_path
           & $ovpn --version | Select-Object -First 1
           # The TAP-Windows6 package is OemVista.inf by "TAP-Windows Provider V9".

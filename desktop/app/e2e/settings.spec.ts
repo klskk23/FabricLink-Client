@@ -10,7 +10,8 @@ test.describe("settings", () => {
     await expect(account).toContainText("2 servers");
     await expect(account).toContainText("alice");
     await expect(page.getByTestId("version")).toHaveText("FabricLink 0.1.0");
-    await expect(page.getByRole("region", { name: "About" })).toContainText("https://api.example.com");
+    // The client API address is not shown (less help for brute-forcing codes).
+    await expect(page.getByRole("region", { name: "About" })).not.toContainText("example.com");
     await expect(page.getByRole("region", { name: "Language" })).toContainText("English");
   });
 

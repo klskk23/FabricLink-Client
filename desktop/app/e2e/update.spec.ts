@@ -123,39 +123,3 @@ test.describe("check for updates", () => {
     await expect(about.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
   });
 });
-
-test.describe("open-source licences", () => {
-  test("lists the components with their licences and shows a licence text", async ({ page }) => {
-    await launch(page);
-    await nav(page, "Settings").click();
-    await page.getByRole("button", { name: /Open-source licences/ }).click();
-    await expect(page.getByRole("heading", { name: "Open-source licences", level: 1 })).toBeVisible();
-
-    const item = (name: string) => page.locator(`li[data-name="${name}"]`);
-    const bundled = page.getByRole("region", { name: /Included programs/ });
-    await expect(bundled.locator('li[data-name="OpenVPN"]').getByTestId("license-id")).toHaveText("GPL-2.0-only WITH openvpn-openssl-exception");
-    await expect(page.getByRole("region", { name: /User interface/ }).locator('li[data-name="react"]').getByTestId("license-id")).toHaveText("MIT");
-    await expect(page.getByRole("region", { name: /App \(Rust crates\)/ }).locator('li[data-name="tauri"]').getByTestId("license-id")).toHaveText(
-      /Apache-2\.0 OR MIT|MIT OR Apache-2\.0/,
-    );
-    await expect(page.getByRole("region", { name: /Background service/ }).locator('li[data-name="golang.org/x/sys"]')).toContainText("BSD-3-Clause");
-
-    // Expand OpenVPN: its source and GPL text.
-    const openvpn = item("OpenVPN");
-    await openvpn.getByRole("button").click();
-    await expect(openvpn.getByRole("button")).toHaveAttribute("aria-expanded", "true");
-    await expect(openvpn).toContainText("https://swupdate.openvpn.net/community/releases/openvpn-");
-    await expect(openvpn).toContainText("official OpenVPN installer");
-    await expect(openvpn.getByTestId("license-text").last()).toContainText("GNU GENERAL PUBLIC LICENSE");
-
-    // Filter, then expand tauri's licence texts.
-    await page.getByRole("searchbox", { name: "Filter components" }).fill("tauri");
-    await expect(item("OpenVPN")).toHaveCount(0);
-    await item("tauri").getByRole("button").click();
-    await expect(item("tauri").getByTestId("license-text").first()).toContainText(/Apache License|Permission is hereby granted/);
-
-    await page.getByRole("button", { name: "Back" }).click();
-    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Open-source licences/ })).toBeFocused();
-  });
-});

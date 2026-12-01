@@ -584,7 +584,8 @@ function TraceTool() {
   const { t } = useTranslation();
   const [target, setTarget] = useState("");
   const [maxHops, setMaxHops] = useState(30);
-  const [resolveNames, setResolveNames] = useState(true);
+  // Off by default: reverse lookups slow every hop down.
+  const [resolveNames, setResolveNames] = useState(false);
   const { run, error, starting, running, start, stop } = useRun("diag.trace");
   const submit = (e: FormEvent) => {
     e.preventDefault();

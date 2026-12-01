@@ -14,6 +14,8 @@ install -m 0755 "$bin/fabriclink-service" "$bin/flctl" "$libexec/"
 [ -f "$bin/fabriclink-dns-snapshot" ] && install -m 0755 "$bin/fabriclink-dns-snapshot" "$libexec/"
 install -m 0755 "$ovpn/openvpn" "$libexec/openvpn"
 cp "$ovpn"/licenses/* "$libexec/licenses/"
+# All third-party components and their licences (GPL: OpenVPN is distributed).
+cp "$here/../../app/licenses/THIRD-PARTY-NOTICES.txt" "$libexec/licenses/"
 install -m 0755 "$here/uninstall.sh" "$libexec/uninstall.sh"
 # Ad-hoc signatures (Developer ID later); the service checks them on callers.
 for f in "$libexec"/openvpn "$libexec"/fabriclink-service "$libexec"/flctl "$libexec"/fabriclink-dns-snapshot; do

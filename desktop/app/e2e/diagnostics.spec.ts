@@ -127,7 +127,8 @@ test.describe("diagnostics", () => {
     const trace = page.getByRole("tabpanel", { name: "Traceroute" });
     await trace.getByLabel("Host name or IP").fill("wiki.internal.example");
     await trace.getByLabel("Max hops").fill("10");
-    await trace.getByLabel("Look up host names").uncheck();
+    // Off by default: reverse lookups slow every hop down.
+    await expect(trace.getByLabel("Look up host names")).not.toBeChecked();
     await trace.getByRole("button", { name: "Run" }).click();
 
     const result = page.getByTestId("trace-result");

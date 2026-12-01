@@ -7,7 +7,8 @@
     "resources": {
       "../../service/bin/windows/fabriclink-service.exe": "fabriclink-service.exe",
       "../../service/bin/windows/flctl.exe": "flctl.exe",
-      "../redist/windows/OpenVPN.msi": "redist/OpenVPN.msi"
+      "../redist/windows/OpenVPN.msi": "redist/OpenVPN.msi",
+      "../licenses/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES.txt"
     },
     "windows": {
       "signCommand": {

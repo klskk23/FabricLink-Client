@@ -40,7 +40,6 @@ export interface AppView {
   onboarded: boolean;
   enterprise: string | null;
   username: string | null;
-  server: string;
   nodes: NodeView[];
   selected_node: string | null;
   auto_connect: boolean;

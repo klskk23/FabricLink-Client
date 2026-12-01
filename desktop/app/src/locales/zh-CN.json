@@ -210,15 +210,12 @@
     "languageHint": "FabricLink 跟随系统语言。",
     "about": "关于",
     "version": "版本",
-    "server": "服务器地址",
     "updates": "更新",
     "checkUpdates": "检查更新",
     "checking": "正在检查…",
     "autoCheckHint": "FabricLink 会自动检查更新。",
     "upToDate": "FabricLink 已是最新版本。",
-    "updatesDisabled": "此版本的 FabricLink 不检查更新。如需新版本，请联系管理员。",
-    "licenses": "开源许可",
-    "licensesHint": "FabricLink 包含的第三方软件及其许可证。"
+    "updatesDisabled": "此版本的 FabricLink 不检查更新。如需新版本，请联系管理员。"
   },
   "updates": {
     "available": "FabricLink {version} 已发布。",
@@ -237,29 +234,6 @@
     "starting": "正在启动安装程序…",
     "startingHint": "正在启动安装程序… FabricLink 即将关闭，请按安装程序的提示完成更新。",
     "storage": "无法在本机保存更新文件。请检查磁盘剩余空间后重试。"
-  },
-  "licenses": {
-    "title": "开源许可",
-    "intro": "FabricLink 包含以下第三方软件。选择组件即可查看其许可证。",
-    "filter": "筛选组件",
-    "loading": "正在加载许可信息…",
-    "loadFailed": "无法加载许可列表。",
-    "noMatch": "没有符合筛选条件的组件。",
-    "group": {
-      "bundled": "附带的程序",
-      "npm": "界面（npm 包）",
-      "rust": "应用（Rust crate）",
-      "go": "后台服务（Go 模块）"
-    },
-    "project": "项目",
-    "source": "源代码",
-    "licence": "许可证",
-    "noText": "该软件包未附带许可证全文，请在项目主页查看其许可条款。",
-    "note": {
-      "openvpn": "macOS 版 FabricLink 附带由下方源代码构建的 OpenVPN。Windows 版 FabricLink 安装程序附带 OpenVPN Inc. 的官方 OpenVPN 安装程序（{msi}），它安装 OpenVPN 及其使用的库，并附有各自的许可信息。",
-      "openvpnLibrary": "在 macOS 版 FabricLink 中编译进 OpenVPN。",
-      "lz4": "仅包含 LZ4 库（lib 目录，BSD-2-Clause 许可），在 macOS 版 FabricLink 中编译进 OpenVPN。"
-    }
   },
   "errors": {
     "enterprise_not_found": "企业不存在，请检查企业号。",

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generates src/generated/licenses.json: every third-party component shipped
+// Generates licenses/third-party.json: every third-party component shipped
 // with FabricLink, with its licence and licence texts, for the "Open-source
 // licences" view. Run `npm run licenses` after changing dependencies.
 //
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const desktopDir = resolve(appDir, "..");
-const outFile = join(appDir, "src/generated/licenses.json");
+const outFile = join(appDir, "licenses/third-party.json");
 
 /** Targets FabricLink is released for (Windows installer, macOS universal pkg). */
 const RUST_TARGETS = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin"];
