@@ -13,10 +13,23 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
-func defaultRunDir() string  { return `C:\ProgramData\FabricLink\run` }
-func defaultOpenVPN() string { return `C:\Program Files\FabricLink\openvpn\bin\openvpn.exe` }
+func defaultRunDir() string { return `C:\ProgramData\FabricLink\run` }
+
+// defaultOpenVPN is the official OpenVPN installed by the FabricLink
+// installer: the MSI records its location under HKLM\SOFTWARE\OpenVPN.
+func defaultOpenVPN() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\OpenVPN`, registry.QUERY_VALUE)
+	if err == nil {
+		defer k.Close()
+		if p, _, err := k.GetStringValue("exe_path"); err == nil && p != "" {
+			return p
+		}
+	}
+	return filepath.Join(os.Getenv("ProgramFiles"), "OpenVPN", "bin", "openvpn.exe")
+}
 
 // platformArgs: no scripts at all.
 func platformArgs() []string { return []string{"--script-security", "1"} }
