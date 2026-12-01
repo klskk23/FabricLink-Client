@@ -51,6 +51,9 @@ type Service struct {
 	diagOnce sync.Once
 }
 
+// trustCaller checks the calling program (replaced in tests).
+var trustCaller = trustProgram
+
 // Authorize admits administrators, and the interactive console user when
 // the calling program is a FabricLink program (checked on macOS).
 func Authorize(c *ipc.Caller) error {

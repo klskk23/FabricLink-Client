@@ -29,10 +29,10 @@ var (
 	trustCache = map[string]verdict{}
 )
 
-// trustCaller accepts a caller whose executable is one of ours: installed in
+// trustProgram accepts a caller whose executable is one of ours: installed in
 // a FabricLink location, owned by root and not writable by others along the
 // way, and carrying a valid code signature (ad-hoc until Developer ID).
-func trustCaller(exe string) error {
+func trustProgram(exe string) error {
 	if exe == "" {
 		return fmt.Errorf("cannot determine the calling program")
 	}

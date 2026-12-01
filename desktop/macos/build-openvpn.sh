@@ -28,11 +28,13 @@ build_arch() { # build_arch arm64|x86_64
   src=$(fetch LZO); (cd "$src" && ./configure -q --host=$host --prefix="$prefix" --disable-shared --enable-static CC="$cc" && make -s -j"$jobs" && make -s install); rm -rf "$src"
   src=$(fetch LZ4); (cd "$src" && make -s -C lib -j"$jobs" liblz4.a CC="$cc" && cp lib/liblz4.a "$prefix/lib/" && cp lib/lz4.h lib/lz4hc.h lib/lz4frame.h "$prefix/include/"); rm -rf "$src"
   src=$(fetch OPENSSL); (cd "$src" && ./Configure $ossl no-shared no-tests no-docs no-apps --prefix="$prefix" --libdir=lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET >/dev/null && make -s -j"$jobs" && make -s install_sw); rm -rf "$src"
+  rm -f "$prefix"/lib/*.dylib   # link the static archives
   src=$(fetch OPENVPN)
   (cd "$src" && ./configure -q --host=$host CC="$cc" \
-      OPENSSL_CFLAGS="-I$prefix/include" OPENSSL_LIBS="$prefix/lib/libssl.a $prefix/lib/libcrypto.a" \
-      LZO_CFLAGS="-I$prefix/include" LZO_LIBS="$prefix/lib/liblzo2.a" \
-      LZ4_CFLAGS="-I$prefix/include" LZ4_LIBS="$prefix/lib/liblz4.a" \
+      OPENSSL_CFLAGS="-I$prefix/include" OPENSSL_LIBS="-L$prefix/lib -lssl -lcrypto" \
+      LZO_CFLAGS="-I$prefix/include" LZO_LIBS="-L$prefix/lib -llzo2" \
+      LZ4_CFLAGS="-I$prefix/include" LZ4_LIBS="-L$prefix/lib -llz4" \
+      LDFLAGS="-L$prefix/lib" CPPFLAGS="-I$prefix/include" \
       --enable-lzo --enable-lz4 --disable-pkcs11 --disable-plugins --disable-plugin-auth-pam --disable-plugin-down-root \
     && make -s -j"$jobs")
   cp "$src/src/openvpn/openvpn" "$work/openvpn-$arch"

@@ -132,11 +132,21 @@ func TestRejectedCaller(t *testing.T) {
 }
 
 func TestAuthorize(t *testing.T) {
-	if Authorize(&ipc.Caller{Interactive: true}) != nil || Authorize(&ipc.Caller{Admin: true}) != nil {
+	defer func(f func(string) error) { trustCaller = f }(trustCaller)
+	trustCaller = func(exe string) error {
+		if exe != "/trusted" {
+			return errors.New("untrusted program")
+		}
+		return nil
+	}
+	if Authorize(&ipc.Caller{Interactive: true, Exe: "/trusted"}) != nil || Authorize(&ipc.Caller{Admin: true}) != nil {
 		t.Fatal("interactive/admin rejected")
 	}
-	if Authorize(&ipc.Caller{}) == nil {
+	if Authorize(&ipc.Caller{Exe: "/trusted"}) == nil {
 		t.Fatal("non-interactive accepted")
+	}
+	if Authorize(&ipc.Caller{Interactive: true, Exe: "/elsewhere"}) == nil {
+		t.Fatal("untrusted program accepted")
 	}
 }
 
