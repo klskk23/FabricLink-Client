@@ -1,7 +1,7 @@
 # Release build: Windows and macOS installers (each tested on a clean runner),
 # update signatures and the update manifest. Nothing is published: download the
 # "fabriclink-release" artifact and upload its files to the update host by hand
-# (latest.json, the installers and their .sig files, SHA256SUMS).
+# (latest.json, the installers and their .sig files, SHA256SUMS, BUILD-INFO.txt).
 #
 # Build-time settings (repository secrets, optional):
 #   FABRICLINK_DEFAULT_SERVER  client API address built into the app
@@ -50,6 +50,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
+          DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
         run: |
           cd release
           ver=$(python3 -c 'import json;print(json.load(open("../desktop/app/src-tauri/tauri.conf.json"))["version"])')
@@ -71,6 +72,13 @@ jobs:
           }, open("latest.json", "w"), indent=2)
           PY
           sha256sum "$win" "$mac" > SHA256SUMS
+          {
+            echo "FabricLink $ver"
+            echo "commit: $GITHUB_SHA"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ) (run $GITHUB_RUN_ID)"
+            echo "default server built in: $([ -n "$DEFAULT_SERVER" ] && echo yes || echo "no (https://api.example.com)")"
+            echo "update address built in: $([ -n "$UPDATE_URL" ] && echo yes || echo "no (updates off)")"
+          } > BUILD-INFO.txt
           ls -l; cat latest.json | sed -E 's/"signature": "[^"]{20}[^"]*"/"signature": "…"/'
       - uses: actions/upload-artifact@v4
         with:
