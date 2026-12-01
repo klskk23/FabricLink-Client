@@ -14,7 +14,8 @@ on:
   # Until merged to main (workflow_dispatch needs the default branch).
   push:
     branches: [m2]
-    paths: [.github/workflows/release.yml, .github/workflows/windows.yml]
+    # A version bump on m2 builds a test release.
+    paths: [.github/workflows/release.yml, desktop/app/src-tauri/tauri.conf.json]
 
 permissions:
   contents: read
