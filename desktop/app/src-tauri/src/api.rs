@@ -137,15 +137,15 @@ fn transport_error(e: reqwest::Error) -> AppError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub mod tests_support {
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     /// A one-shot HTTPS server on 127.0.0.1 answering every request with `reply`.
     /// Returns the base URL and the certificate (DER) it serves.
-    async fn https_server(reply: &'static str) -> (String, Vec<u8>) {
+    pub async fn https_server(reply: impl Into<String>) -> (String, Vec<u8>) {
+        let reply: std::sync::Arc<str> = reply.into().into();
         let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
         let ck = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let cert_der = ck.cert.der().to_vec();
@@ -161,6 +161,7 @@ mod tests {
             loop {
                 let Ok((tcp, _)) = l.accept().await else { return };
                 let acceptor = acceptor.clone();
+                let reply = reply.clone();
                 tokio::spawn(async move {
                     let Ok(mut tls) = acceptor.accept(tcp).await else { return };
                     let mut buf = vec![0u8; 8192];
@@ -172,6 +173,20 @@ mod tests {
         });
         (format!("https://localhost:{port}"), cert_der)
     }
+
+
+    /// Serves `json` over HTTPS; returns its URL and a client trusting it.
+    pub async fn serve(json: String) -> (String, reqwest::Client) {
+        let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{json}");
+        let (url, cert) = https_server(reply).await;
+        (url, super::client(Some(reqwest::Certificate::from_der(&cert).unwrap())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tests_support::https_server;
+    use super::*;
 
     fn trusting(cert: &[u8]) -> reqwest::Client {
         client(Some(reqwest::Certificate::from_der(cert).unwrap()))

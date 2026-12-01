@@ -25,11 +25,17 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 sys-locale = "0.3"
 log = "0.4"
+minisign-verify = "0.2"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 
 [dev-dependencies]
 rcgen = "0.13"
 tokio-rustls = "0.26"
 tempfile = "3"
+minisign = "0.7"
 
 [profile.release]
 codegen-units = 1

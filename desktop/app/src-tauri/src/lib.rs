@@ -9,6 +9,7 @@ mod keychain;
 mod service;
 mod store;
 mod tray;
+mod updater;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,6 +47,8 @@ pub struct App {
     /// Enterprise code accepted in step 1 of onboarding, with its nodes.
     pending: Mutex<Option<(String, String, api::Profiles)>>,
     refresh_error: std::sync::Mutex<Option<AppError>>,
+    /// Newer version found by the last update check.
+    update: std::sync::Mutex<Option<updater::Available>>,
 }
 
 /// Node as shown to the UI (no config).
@@ -72,6 +75,8 @@ struct AppView {
     service_error: Option<AppError>,
     status: Value,
     version: &'static str,
+    updates_enabled: bool,
+    update: Option<updater::Available>,
 }
 
 impl App {
@@ -97,6 +102,8 @@ impl App {
             service_error: serr,
             status: self.status.lock().unwrap().clone(),
             version: env!("CARGO_PKG_VERSION"),
+            updates_enabled: updater::UPDATE_URL.is_some(),
+            update: self.update.lock().unwrap().clone(),
         }
     }
 
@@ -328,6 +335,40 @@ async fn logout(handle: AppHandle, app: State<'_, App>) -> Result<()> {
     Ok(())
 }
 
+/// Checks the update manifest now.
+#[tauri::command]
+async fn check_update(handle: AppHandle, app: State<'_, App>) -> Result<Option<updater::Available>> {
+    let Some(url) = updater::UPDATE_URL else {
+        return Err(AppError::new("update_disabled", "this build has no update address"));
+    };
+    let found = updater::check(&app.http, url, env!("CARGO_PKG_VERSION")).await?;
+    *app.update.lock().unwrap() = found.clone();
+    emit_state(&handle).await;
+    Ok(found)
+}
+
+/// Downloads and verifies the available update, starts its installer and
+/// quits (the installer replaces the app and the service).
+#[tauri::command]
+async fn install_update(handle: AppHandle, app: State<'_, App>) -> Result<()> {
+    let Some(a) = app.update.lock().unwrap().clone() else {
+        return Err(AppError::new("update_none", "no update is available"));
+    };
+    let dir = handle.path().app_cache_dir().map_err(|e| AppError::new("storage", e.to_string()))?.join("updates");
+    let h = handle.clone();
+    let path = updater::download(&app.http, &a, &dir, move |received, total| {
+        let _ = h.emit("app://update-progress", json!({"received": received, "total": total}));
+    })
+    .await?;
+    updater::launch(&path)?;
+    let h = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.exit(0);
+    });
+    Ok(())
+}
+
 // ---- setup ----------------------------------------------------------------
 
 fn on_service_notice(handle: &AppHandle, n: Notice) {
@@ -440,6 +481,7 @@ pub fn run() {
                 status: std::sync::Mutex::new(json!({"state": "idle"})),
                 pending: Mutex::new(None),
                 refresh_error: std::sync::Mutex::new(None),
+                update: std::sync::Mutex::new(None),
             });
             tray::create(&handle)?;
             // Only now: notices use the managed App state and the tray.
@@ -460,6 +502,25 @@ pub fn run() {
                     tokio::time::sleep(REFRESH_EVERY).await;
                 }
             });
+
+            // Update checks: shortly after start, then every six hours.
+            if let Some(url) = updater::UPDATE_URL {
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    loop {
+                        let a = h.state::<App>();
+                        match updater::check(&a.http, url, env!("CARGO_PKG_VERSION")).await {
+                            Ok(found) => {
+                                *a.update.lock().unwrap() = found;
+                                emit_state(&h).await;
+                            }
+                            Err(e) => log::warn!("update check: {e}"),
+                        }
+                        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                    }
+                });
+            }
 
             let autostarted = std::env::args().any(|a| a == AUTOSTART_ARG);
             if autostarted {
@@ -488,6 +549,8 @@ pub fn run() {
             service_call,
             set_auto_connect,
             logout,
+            check_update,
+            install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FabricLink");
