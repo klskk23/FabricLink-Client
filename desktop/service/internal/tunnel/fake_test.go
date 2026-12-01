@@ -3,7 +3,6 @@
 package tunnel
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -87,13 +86,37 @@ func fakeOpenVPN() int {
 	w := func(s string) { fmt.Fprint(c, s+"\r\n") }
 	w(">INFO:OpenVPN Management Interface Version 5 -- type 'help' for more info")
 	w(">HOLD:Waiting for hold release:0")
-	sc := bufio.NewScanner(c)
+	// Like OpenVPN on Windows, refuse several commands in one read: the
+	// client must wait for each reply.
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		buf := make([]byte, 4096)
+		var pending string
+		for {
+			n, err := c.Read(buf)
+			if n > 0 {
+				pending += string(buf[:n])
+				if strings.Count(pending, "\n") > 1 {
+					fmt.Println("fake: several commands in one read:", strings.Count(pending, "\n"))
+					os.Exit(3)
+				}
+				for strings.Contains(pending, "\n") {
+					l, rest, _ := strings.Cut(pending, "\n")
+					pending = rest
+					lines <- strings.TrimRight(l, "\r")
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	var user string
-	for sc.Scan() {
-		cmd := sc.Text()
+	for cmd := range lines {
+		w("SUCCESS: " + strings.Fields(cmd)[0])
 		switch {
 		case cmd == "hold release":
-			w("SUCCESS: hold release succeeded")
 			w(">STATE:1,WAIT,,,,,,")
 			w(">PASSWORD:Need 'Auth' username/password")
 		case strings.HasPrefix(cmd, `username "Auth" `):

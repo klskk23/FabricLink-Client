@@ -21,22 +21,28 @@ type mgmtEvent struct {
 }
 
 // mgmt is a minimal client of the OpenVPN management interface.
+//
+// Commands are sent one at a time, each waiting for its SUCCESS/ERROR reply:
+// OpenVPN on Windows mishandles several commands arriving in one read
+// (seen as repeated and lost commands).
 type mgmt struct {
-	conn net.Conn
-	mu   sync.Mutex
+	conn    net.Conn
+	r       *bufio.Reader
+	cmdMu   sync.Mutex // one command in flight
+	replies chan string
+	done    chan struct{}
 }
 
-// dialMgmt connects, retrying until OpenVPN has opened the interface or ctx ends.
+// dialMgmt connects, retrying until OpenVPN has opened the interface or ctx
+// ends, and answers the password prompt when the interface has one.
 func dialMgmt(ctx context.Context, network, addr, password string) (*mgmt, error) {
 	var d net.Dialer
 	for {
 		c, err := d.DialContext(ctx, network, addr)
 		if err == nil {
-			m := &mgmt{conn: c}
+			m := &mgmt{conn: c, r: bufio.NewReaderSize(c, 16<<10), replies: make(chan string, 8), done: make(chan struct{})}
 			if password != "" {
-				// OpenVPN prompts "ENTER PASSWORD:" without a newline; answering
-				// straight away is fine, the prompt is glued to the next line.
-				if err := m.send(password); err != nil {
+				if err := m.login(password); err != nil {
 					c.Close()
 					return nil, err
 				}
@@ -51,23 +57,85 @@ func dialMgmt(ctx context.Context, network, addr, password string) (*mgmt, error
 	}
 }
 
-func (m *mgmt) send(line string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// login answers "ENTER PASSWORD:" (sent without a newline, so it is glued to
+// the reply line) and waits for the verdict.
+func (m *mgmt) login(password string) error {
+	if err := m.write(password); err != nil {
+		return err
+	}
+	_ = m.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	defer m.conn.SetReadDeadline(time.Time{})
+	for {
+		line, err := m.r.ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("management login: %w", err)
+		}
+		line = strings.TrimPrefix(strings.TrimSpace(line), "ENTER PASSWORD:")
+		switch {
+		case strings.HasPrefix(line, "SUCCESS:"):
+			return nil
+		case strings.HasPrefix(line, "ERROR:"):
+			return fmt.Errorf("management login: %s", line)
+		}
+	}
+}
+
+func (m *mgmt) write(line string) error {
 	_ = m.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := m.conn.Write([]byte(line + "\n"))
 	return err
 }
 
+// cmd sends one command and waits for its reply ("SUCCESS: ..." or an error).
+func (m *mgmt) cmd(line string) (string, error) {
+	m.cmdMu.Lock()
+	defer m.cmdMu.Unlock()
+	if err := m.write(line); err != nil {
+		return "", err
+	}
+	select {
+	case r := <-m.replies:
+		if strings.HasPrefix(r, "ERROR:") {
+			return r, fmt.Errorf("management command %q: %s", strings.Fields(line)[0], r)
+		}
+		return r, nil
+	case <-m.done:
+		return "", fmt.Errorf("management interface closed")
+	case <-time.After(10 * time.Second):
+		return "", fmt.Errorf("management command %q: no reply", strings.Fields(line)[0])
+	}
+}
+
+// run sends commands in order, stopping at the first failure.
+func (m *mgmt) run(lines ...string) error {
+	for _, l := range lines {
+		if _, err := m.cmd(l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *mgmt) close() error { return m.conn.Close() }
 
-// read parses notifications until the connection closes.
+// read delivers notifications to fn and replies to cmd until the connection
+// closes. fn must not call cmd (it would wait for itself).
 func (m *mgmt) read(fn func(mgmtEvent)) {
-	sc := bufio.NewScanner(m.conn)
-	sc.Buffer(make([]byte, 16<<10), 1<<20)
-	for sc.Scan() {
-		if ev, ok := parseMgmt(sc.Text()); ok {
-			fn(ev)
+	defer close(m.done)
+	for {
+		line, err := m.r.ReadString('\n')
+		if t := strings.TrimSpace(line); t != "" {
+			if strings.HasPrefix(t, "SUCCESS:") || strings.HasPrefix(t, "ERROR:") {
+				select {
+				case m.replies <- t:
+				default:
+				}
+			} else if ev, ok := parseMgmt(t); ok {
+				fn(ev)
+			}
+		}
+		if err != nil {
+			return
 		}
 	}
 }

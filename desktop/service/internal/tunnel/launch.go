@@ -153,12 +153,17 @@ func (m *Manager) launch(s *session) (o outcome) {
 		go mg.read(func(ev mgmtEvent) {
 			switch ev.Kind {
 			case "hold":
-				for _, c := range []string{"state on", "bytecount 1", "hold off", "hold release"} {
-					_ = mg.send(c)
-				}
+				go func() {
+					if err := mg.run("state on", "bytecount 1", "hold off", "hold release"); err != nil {
+						m.logf("%v", err)
+					}
+				}()
 			case "password-need":
-				_ = mg.send("username \"Auth\" " + quote(s.user))
-				_ = mg.send("password \"Auth\" " + quote(s.pass))
+				go func() {
+					if err := mg.run("username \"Auth\" "+quote(s.user), "password \"Auth\" "+quote(s.pass)); err != nil {
+						m.logf("%v", err)
+					}
+				}()
 			case "password-failed":
 				mu.Lock()
 				o.authFailed = true
@@ -231,7 +236,7 @@ func (m *Manager) launch(s *session) (o outcome) {
 // stopProcess asks OpenVPN to exit (so it removes its routes), then escalates.
 func (m *Manager) stopProcess(p *process, mg *mgmt, exited <-chan struct{}) {
 	if mg != nil {
-		_ = mg.send("signal SIGTERM")
+		go mg.cmd("signal SIGTERM") //nolint:errcheck // the process may exit before replying
 	} else {
 		p.terminate()
 	}
