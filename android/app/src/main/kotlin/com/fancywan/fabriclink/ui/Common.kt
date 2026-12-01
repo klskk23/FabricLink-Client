@@ -106,6 +106,14 @@ private fun errorString(code: String): Int? = when (code) {
     "permission" -> R.string.err_permission
     "no_local_network" -> R.string.err_no_local_network
     "bind_failed" -> R.string.err_bind_failed
+    "update_disabled" -> R.string.err_update_disabled
+    "update_unavailable" -> R.string.err_update_unavailable
+    "update_invalid" -> R.string.err_update_invalid
+    "update_none" -> R.string.err_update_none
+    "update_signature" -> R.string.err_update_signature
+    "update_permission" -> R.string.err_update_permission
+    "update_install" -> R.string.err_update_install
+    "update_storage" -> R.string.err_update_storage
     else -> null
 }
 

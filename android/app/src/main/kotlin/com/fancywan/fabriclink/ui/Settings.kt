@@ -52,12 +52,20 @@ import com.fancywan.fabriclink.BuildConfig
 import com.fancywan.fabriclink.R
 import com.fancywan.fabriclink.state.AppModel
 import com.fancywan.fabriclink.tunnel.TunnelState
+import com.fancywan.fabriclink.update.InstallPreparer
+import com.fancywan.fabriclink.update.NoUpdates
+import com.fancywan.fabriclink.update.UpdateModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Account, connection (always-on in the system VPN settings), language and version. */
+/** Account, connection (always-on in the system VPN settings), language, version and updates. */
 @Composable
-fun SettingsScreen(model: AppModel, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    model: AppModel,
+    modifier: Modifier = Modifier,
+    updates: UpdateModel = NoUpdates(BuildConfig.VERSION_NAME),
+    installs: InstallPreparer = InstallPreparer { true },
+) {
     val state by model.state.collectAsState()
     var switching by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
@@ -117,6 +125,7 @@ fun SettingsScreen(model: AppModel, modifier: Modifier = Modifier) {
         SettingsCard(R.string.settings_about) {
             InfoRow(stringResource(R.string.settings_version), "FabricLink ${BuildConfig.VERSION_NAME}", Modifier.testTag("version"))
         }
+        if (updates.enabled) SettingsCard(R.string.settings_updates) { UpdateSection(updates, installs) }
     }
     if (switching) SwitchAccountDialog(model, state.username.orEmpty(), onClose = { switching = false })
     if (signingOut) SignOutDialog(model, onClose = { signingOut = false })
@@ -147,7 +156,7 @@ private fun openVpnSettings(context: Context) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
+internal fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))

@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,10 +36,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.fancywan.fabriclink.BuildConfig
 import com.fancywan.fabriclink.R
 import com.fancywan.fabriclink.diag.Diagnostics
 import com.fancywan.fabriclink.state.AppModel
 import com.fancywan.fabriclink.tunnel.LogBuffer
+import com.fancywan.fabriclink.update.InstallPreparer
+import com.fancywan.fabriclink.update.NoUpdates
+import com.fancywan.fabriclink.update.UpdateModel
 
 /** The VPN consent (and, on first use, the notification permission); true when connecting may go ahead. */
 fun interface VpnPreparer {
@@ -53,17 +59,32 @@ private enum class Tab(@StringRes val label: Int, val icon: () -> ImageVector) {
 
 /** Onboarding until an account is saved, then the pages behind a bottom navigation. */
 @Composable
-fun FabricLinkApp(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnostics, logs: LogBuffer) {
+fun FabricLinkApp(
+    model: AppModel,
+    vpn: VpnPreparer,
+    diagnostics: Diagnostics,
+    logs: LogBuffer,
+    updates: UpdateModel = NoUpdates(BuildConfig.VERSION_NAME),
+    installs: InstallPreparer = InstallPreparer { true },
+) {
     val state by model.state.collectAsState()
     FabricTheme {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            if (!state.onboarded) OnboardingScreen(model) else MainScreen(model, vpn, diagnostics, logs)
+            if (!state.onboarded) OnboardingScreen(model) else MainScreen(model, vpn, diagnostics, logs, updates, installs)
         }
     }
 }
 
 @Composable
-private fun MainScreen(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnostics, logs: LogBuffer) {
+private fun MainScreen(
+    model: AppModel,
+    vpn: VpnPreparer,
+    diagnostics: Diagnostics,
+    logs: LogBuffer,
+    updates: UpdateModel,
+    installs: InstallPreparer,
+) {
+    val update by updates.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Kept while the main screen is shown, so a running test survives switching pages.
     val scope = rememberCoroutineScope()
@@ -76,7 +97,13 @@ private fun MainScreen(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnosti
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(t.icon(), contentDescription = null) },
+                        icon = {
+                            if (t == Tab.Settings && updates.enabled && update.available != null) {
+                                BadgedBox(badge = { Badge(Modifier.testTag("update-badge")) }) { Icon(t.icon(), contentDescription = null) }
+                            } else {
+                                Icon(t.icon(), contentDescription = null)
+                            }
+                        },
                         label = { Text(stringResource(t.label)) },
                         modifier = Modifier.testTag("tab-${t.name.lowercase()}"),
                     )
@@ -89,7 +116,7 @@ private fun MainScreen(model: AppModel, vpn: VpnPreparer, diagnostics: Diagnosti
             Tab.Connection -> ConnectionScreen(model, vpn, m)
             Tab.Diagnostics -> DiagnosticsScreen(diag, m)
             Tab.Logs -> LogsScreen(logs, m)
-            Tab.Settings -> SettingsScreen(model, m)
+            Tab.Settings -> SettingsScreen(model, m, updates, installs)
         }
     }
 }

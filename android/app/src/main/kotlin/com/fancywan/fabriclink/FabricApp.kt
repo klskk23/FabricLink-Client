@@ -2,6 +2,8 @@ package com.fancywan.fabriclink
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
+import android.util.Log
 import com.fancywan.fabriclink.api.ClientApi
 import com.fancywan.fabriclink.state.AppRepository
 import com.fancywan.fabriclink.state.TunnelControl
@@ -9,6 +11,9 @@ import com.fancywan.fabriclink.store.AesGcmCredentialStore
 import com.fancywan.fabriclink.store.SettingsStore
 import com.fancywan.fabriclink.tunnel.ConnectRequest
 import com.fancywan.fabriclink.tunnel.SavedConnection
+import com.fancywan.fabriclink.update.AndroidInstaller
+import com.fancywan.fabriclink.update.UpdateManifest
+import com.fancywan.fabriclink.update.Updater
 import com.fancywan.fabriclink.vpn.VpnController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,12 +28,16 @@ import java.io.File
 class FabricApp : Application() {
     lateinit var repository: AppRepository
         private set
+    lateinit var updater: Updater
+        private set
 
     override fun onCreate() {
         super.onCreate()
         repository = createRepository(this)
         VpnController.saved = SavedConnection { repository.savedRequest() }
         repository.startAutoRefresh()
+        updater = createUpdater(this)
+        if (updater.enabled) updater.cleanUp()
     }
 
     companion object {
@@ -47,6 +56,23 @@ class FabricApp : Application() {
                 defaultServer = BuildConfig.DEFAULT_SERVER,
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 io = Dispatchers.IO,
+            )
+        }
+
+        /** Self-update with the address and key built in (off when either is missing). */
+        fun createUpdater(context: Context): Updater {
+            val app = context.applicationContext
+            return Updater(
+                url = BuildConfig.UPDATE_URL,
+                publicKey = BuildConfig.UPDATE_PUBLIC_KEY,
+                currentVersion = BuildConfig.VERSION_NAME,
+                platform = UpdateManifest.platformKey(Build.SUPPORTED_ABIS.firstOrNull()),
+                dir = File(app.cacheDir, "updates"),
+                storeFile = File(app.filesDir, "update.json"),
+                installer = AndroidInstaller(app),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                io = Dispatchers.IO,
+                log = { Log.i("FabricLink", it) },
             )
         }
     }
