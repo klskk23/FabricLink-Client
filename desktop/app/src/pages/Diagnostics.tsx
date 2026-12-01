@@ -10,7 +10,7 @@ import { describeError } from "../lib/errors";
 import { formatMs } from "../lib/format";
 import { useCopy } from "../lib/hooks";
 import { cn } from "../lib/utils";
-import { useAppState, useDiagEvents } from "../state/app";
+import { useDiagEvents } from "../state/app";
 import type {
   AppError,
   DiagEvent,
@@ -19,7 +19,6 @@ import type {
   DnsResult,
   PingReply,
   PingSummary,
-  QuickTarget,
   Run,
   TraceHop,
   TraceSummary,
@@ -29,7 +28,6 @@ type Tool = "dns" | "ping" | "trace";
 
 export default function DiagnosticsPage() {
   const { t } = useTranslation();
-  const targets = useQuickTargets();
   return (
     <Page title={t("nav.diagnostics")}>
       <Tabs.Root defaultValue="dns" className="flex flex-col gap-4">
@@ -46,37 +44,17 @@ export default function DiagnosticsPage() {
         </Tabs.List>
         {/* Mounted while hidden so a running test keeps its results. */}
         <Tabs.Content value="dns" forceMount className="data-[state=inactive]:hidden">
-          <DnsTool targets={targets} />
+          <DnsTool />
         </Tabs.Content>
         <Tabs.Content value="ping" forceMount className="data-[state=inactive]:hidden">
-          <PingTool targets={targets} />
+          <PingTool />
         </Tabs.Content>
         <Tabs.Content value="trace" forceMount className="data-[state=inactive]:hidden">
-          <TraceTool targets={targets} />
+          <TraceTool />
         </Tabs.Content>
       </Tabs.Root>
     </Page>
   );
-}
-
-/** Suggested targets of the connected tunnel, refreshed when it changes. */
-function useQuickTargets(): QuickTarget[] {
-  const { status, view } = useAppState();
-  const [targets, setTargets] = useState<QuickTarget[]>([]);
-  // What the targets depend on: the service and the tunnel it runs.
-  const tunnel = view?.service_up ? `${status.state}|${status.node?.id ?? ""}|${status.owner?.id ?? ""}` : null;
-  useEffect(() => {
-    let cancelled = false;
-    const load = tunnel !== null ? api.service<{ targets: QuickTarget[] }>("diag.targets").then((r) => r?.targets ?? []) : Promise.resolve([]);
-    load.then(
-      (list) => !cancelled && setTargets(list),
-      () => !cancelled && setTargets([]),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [tunnel]);
-  return targets;
 }
 
 // ---- shared pieces --------------------------------------------------------
@@ -106,38 +84,18 @@ function TargetField({
   label,
   value,
   onChange,
-  targets,
   disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  targets: QuickTarget[];
   disabled?: boolean;
 }) {
-  const { t } = useTranslation();
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium text-on-surface-variant">{label}</span>
-        <Input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} autoCapitalize="off" spellCheck={false} />
-      </label>
-      {targets.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("dx.quickTargets")}>
-          {targets.map((q) => (
-            <button
-              key={`${q.kind}|${q.target}`}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(q.target)}
-              className="state-layer rounded-lg border border-outline-variant px-2 py-0.5 text-xs text-on-surface-variant disabled:opacity-40"
-            >
-              {t(`dx.targetKind.${q.kind}`, { label: q.label ?? "", defaultValue: q.kind })}: <span className="font-mono">{q.target}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <span className="text-[13px] font-medium text-on-surface-variant">{label}</span>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} autoCapitalize="off" spellCheck={false} />
+    </label>
   );
 }
 
@@ -201,7 +159,7 @@ export function dnsReport(t: TFunction, res: DnsResponse): string {
   return lines.join("\n");
 }
 
-function DnsTool({ targets }: { targets: QuickTarget[] }) {
+function DnsTool() {
   const { t } = useTranslation();
   const [target, setTarget] = useState("");
   const [type, setType] = useState("");
@@ -243,7 +201,7 @@ function DnsTool({ targets }: { targets: QuickTarget[] }) {
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <div className="flex items-start gap-3">
-            <TargetField label={t("dx.targetDns")} value={target} onChange={setTarget} targets={targets} disabled={busy} />
+            <TargetField label={t("dx.targetDns")} value={target} onChange={setTarget} disabled={busy} />
             <Button type="submit" className="mt-6" busy={busy} disabled={busy || !target.trim() || (resolver === "custom" && !server.trim())}>
               {!busy && <Play aria-hidden="true" />}
               {t("dx.run")}
@@ -503,7 +461,7 @@ export function pingReport(t: TFunction, run: Run): string {
   return lines.join("\n");
 }
 
-function PingTool({ targets }: { targets: QuickTarget[] }) {
+function PingTool() {
   const { t } = useTranslation();
   const [target, setTarget] = useState("");
   const [count, setCount] = useState(4);
@@ -532,7 +490,7 @@ function PingTool({ targets }: { targets: QuickTarget[] }) {
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <div className="flex items-start gap-3">
-            <TargetField label={t("dx.targetHost")} value={target} onChange={setTarget} targets={targets} disabled={locked} />
+            <TargetField label={t("dx.targetHost")} value={target} onChange={setTarget} disabled={locked} />
             <RunControls running={running} starting={starting} canRun={!!target.trim() && (continuous || (count >= 1 && count <= 100))} onStop={() => void stop()} />
           </div>
           <div className="flex flex-wrap items-end gap-4">
@@ -622,7 +580,7 @@ export function traceReport(t: TFunction, run: Run): string {
   return lines.join("\n");
 }
 
-function TraceTool({ targets }: { targets: QuickTarget[] }) {
+function TraceTool() {
   const { t } = useTranslation();
   const [target, setTarget] = useState("");
   const [maxHops, setMaxHops] = useState(30);
@@ -641,7 +599,7 @@ function TraceTool({ targets }: { targets: QuickTarget[] }) {
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <div className="flex items-start gap-3">
-            <TargetField label={t("dx.targetHost")} value={target} onChange={setTarget} targets={targets} disabled={locked} />
+            <TargetField label={t("dx.targetHost")} value={target} onChange={setTarget} disabled={locked} />
             <RunControls running={running} starting={starting} canRun={!!target.trim() && maxHops >= 1 && maxHops <= 64} onStop={() => void stop()} />
           </div>
           <div className="flex flex-wrap items-end gap-4">

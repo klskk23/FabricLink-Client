@@ -47,14 +47,16 @@ test.describe("diagnostics", () => {
     await expect(dns.getByRole("alert")).toHaveText("No tunnel DNS: the VPN isn’t connected or the server didn’t push DNS.");
   });
 
-  test("quick targets come from the tunnel", async ({ page }) => {
+  test("no suggested targets are offered", async ({ page }) => {
     await launch(page);
     await connectNow(page);
     await openDiagnostics(page);
-    await page.getByRole("tab", { name: "Ping" }).click();
-    const ping = page.getByRole("tabpanel", { name: "Ping" });
-    await ping.getByRole("button", { name: /Tunnel DNS: 198\.51\.100\.53/ }).click();
-    await expect(ping.getByLabel("Host name or IP")).toHaveValue("198.51.100.53");
+    for (const tool of ["DNS lookup", "Ping", "Traceroute"]) {
+      await page.getByRole("tab", { name: tool }).click();
+      const panel = page.getByRole("tabpanel", { name: tool });
+      await expect(panel.getByRole("group")).toHaveCount(0);
+      await expect(panel.getByText("198.51.100.53")).toHaveCount(0);
+    }
   });
 
   test("a ping run streams replies through events", async ({ page }) => {

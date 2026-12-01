@@ -110,13 +110,6 @@
     },
     "targetHost": "主机名或 IP",
     "targetDns": "域名或 IP",
-    "quickTargets": "快捷目标",
-    "targetKind": {
-      "vpn_server": "VPN 服务器",
-      "tunnel_dns": "隧道 DNS",
-      "route_gateway": "网关",
-      "route": "路由 {label}"
-    },
     "dns": {
       "type": "记录类型",
       "typeAuto": "自动",
@@ -320,6 +313,9 @@
     "update_none": "当前没有可安装的更新。请重新检查更新。",
     "update_signature": "下载的更新未通过校验，已被丢弃，未安装任何内容。请稍后重试；如果一直出现此问题，请联系管理员。",
     "update_launch": "安装程序未能启动。如果你拒绝了管理员授权，请重试。",
-    "unknown": "程序出现错误：{message}"
+    "unknown": "程序出现错误：{message}",
+    "showDetails": "详情",
+    "hideDetails": "收起",
+    "detailsLogged": "已记录在应用日志 app.log 中，反馈问题时请一并提供。"
   }
 }

@@ -4,6 +4,7 @@
 //! listens to the "app://state" and "service://event" events.
 
 mod api;
+mod applog;
 mod error;
 mod keychain;
 mod service;
@@ -191,6 +192,15 @@ async fn emit_state(app: &AppHandle) {
 
 // ---- commands -------------------------------------------------------------
 
+/// Records a failed command (code and technical detail) in the app log; the
+/// UI shows the localised message and can reveal the detail.
+fn logged<T>(command: &str, r: Result<T>) -> Result<T> {
+    if let Err(e) = &r {
+        applog::error(command, e);
+    }
+    r
+}
+
 #[tauri::command]
 async fn get_state(app: State<'_, App>) -> Result<AppView> {
     Ok(app.view().await)
@@ -199,174 +209,210 @@ async fn get_state(app: State<'_, App>) -> Result<AppView> {
 /// Onboarding step 1: check the enterprise code against the server.
 #[tauri::command]
 async fn onboard_enterprise(app: State<'_, App>, code: String) -> Result<usize> {
-    let code = code.trim().to_string();
-    if code.is_empty() {
-        return Err(AppError::new("invalid_enterprise", "enter an enterprise code"));
+    logged("onboard_enterprise", async move {
+        let code = code.trim().to_string();
+        if code.is_empty() {
+            return Err(AppError::new("invalid_enterprise", "enter an enterprise code"));
+        }
+        let server = App::server_of(&app.store.lock().await.settings);
+        let p = api::fetch_profiles(&app.http, &server, &code).await?;
+        let n = p.nodes.len();
+        *app.pending.lock().await = Some((code, server, p));
+        Ok(n)
     }
-    let server = App::server_of(&app.store.lock().await.settings);
-    let p = api::fetch_profiles(&app.http, &server, &code).await?;
-    let n = p.nodes.len();
-    *app.pending.lock().await = Some((code, server, p));
-    Ok(n)
+    .await)
 }
 
 /// Onboarding step 2: store the VPN credentials and finish.
 #[tauri::command]
 async fn onboard_credentials(handle: AppHandle, app: State<'_, App>, username: String, password: String) -> Result<()> {
-    let username = username.trim().to_string();
-    if username.is_empty() || password.is_empty() {
-        return Err(AppError::new("invalid_credentials", "enter the username and password"));
-    }
-    let Some((code, server, profiles)) = app.pending.lock().await.take() else {
-        return Err(AppError::new("not_onboarded", "enter the enterprise code first"));
-    };
-    keychain::save(&code, &username, &password)?;
-    {
-        let mut st = app.store.lock().await;
-        let auto = st.settings.auto_connect;
-        st.settings = store::Settings {
-            server: Some(server),
-            enterprise: Some(code),
-            username: Some(username),
-            auto_connect: auto,
-            ..Default::default()
-        };
-        st.settings.apply_profiles(&profiles);
-        if let Some(m) = &profiles.migration {
-            st.settings.apply_migration(&m.base_url);
+    logged("onboard_credentials", async move {
+        let username = username.trim().to_string();
+        if username.is_empty() || password.is_empty() {
+            return Err(AppError::new("invalid_credentials", "enter the username and password"));
         }
-        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        let Some((code, server, profiles)) = app.pending.lock().await.take() else {
+            return Err(AppError::new("not_onboarded", "enter the enterprise code first"));
+        };
+        keychain::save(&code, &username, &password)?;
+        {
+            let mut st = app.store.lock().await;
+            let auto = st.settings.auto_connect;
+            st.settings = store::Settings {
+                server: Some(server),
+                enterprise: Some(code),
+                username: Some(username),
+                auto_connect: auto,
+                ..Default::default()
+            };
+            st.settings.apply_profiles(&profiles);
+            if let Some(m) = &profiles.migration {
+                st.settings.apply_migration(&m.base_url);
+            }
+            st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        }
+        emit_state(&handle).await;
+        Ok(())
     }
-    emit_state(&handle).await;
-    Ok(())
+    .await)
 }
 
 /// Changes the saved password (e.g. after "wrong password").
 #[tauri::command]
 async fn update_password(app: State<'_, App>, password: String) -> Result<()> {
-    let st = app.store.lock().await;
-    let (Some(ent), Some(user)) = (st.settings.enterprise.as_deref(), st.settings.username.as_deref()) else {
-        return Err(AppError::new("not_onboarded", "sign in first"));
-    };
-    keychain::save(ent, user, &password)
+    logged("update_password", async move {
+        let st = app.store.lock().await;
+        let (Some(ent), Some(user)) = (st.settings.enterprise.as_deref(), st.settings.username.as_deref()) else {
+            return Err(AppError::new("not_onboarded", "sign in first"));
+        };
+        keychain::save(ent, user, &password)
+    }
+    .await)
 }
 
 #[tauri::command]
 async fn refresh_nodes(handle: AppHandle, app: State<'_, App>) -> Result<()> {
-    let r = app.refresh().await;
-    emit_state(&handle).await;
-    r
+    logged("refresh_nodes", async move {
+        let r = app.refresh().await;
+        emit_state(&handle).await;
+        r
+    }
+    .await)
 }
 
 #[tauri::command]
 async fn select_node(handle: AppHandle, app: State<'_, App>, id: String) -> Result<()> {
-    {
-        let mut st = app.store.lock().await;
-        if !st.settings.nodes.iter().any(|n| n.id == id) {
-            return Err(AppError::new("no_node", "unknown node"));
+    logged("select_node", async move {
+        {
+            let mut st = app.store.lock().await;
+            if !st.settings.nodes.iter().any(|n| n.id == id) {
+                return Err(AppError::new("no_node", "unknown node"));
+            }
+            st.settings.selected_node = Some(id);
+            st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
         }
-        st.settings.selected_node = Some(id);
-        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        emit_state(&handle).await;
+        Ok(())
     }
-    emit_state(&handle).await;
-    Ok(())
+    .await)
 }
 
 #[tauri::command]
 async fn vpn_connect(app: State<'_, App>, node_id: Option<String>) -> Result<Value> {
-    app.connect(node_id).await
+    logged("vpn_connect", async move {
+        app.connect(node_id).await
+    }
+    .await)
 }
 
 #[tauri::command]
 async fn vpn_disconnect(handle: AppHandle) -> Result<Value> {
-    App::disconnect(&handle).await
+    logged("vpn_disconnect", async move {
+        App::disconnect(&handle).await
+    }
+    .await)
 }
 
 /// Read-only service calls and diagnostics; connecting goes through vpn_connect.
 #[tauri::command]
 async fn service_call(app: State<'_, App>, method: String, params: Option<Value>) -> Result<Value> {
-    let allowed = matches!(method.as_str(), "hello" | "status" | "logs") || method.starts_with("diag.");
-    if !allowed {
-        return Err(AppError::new("forbidden", format!("{method} is not available here")));
+    logged("service_call", async move {
+        let allowed = matches!(method.as_str(), "hello" | "status" | "logs") || method.starts_with("diag.");
+        if !allowed {
+            return Err(AppError::new("forbidden", format!("{method} is not available here")));
+        }
+        app.service.call(&method, params.unwrap_or(Value::Null)).await
     }
-    app.service.call(&method, params.unwrap_or(Value::Null)).await
+    .await)
 }
 
 #[tauri::command]
 async fn set_auto_connect(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Result<()> {
-    use tauri_plugin_autostart::ManagerExt;
-    let al = handle.autolaunch();
-    let r = if enabled { al.enable() } else { al.disable() };
-    r.map_err(|e| AppError::new("autostart", e.to_string()))?;
-    {
-        let mut st = app.store.lock().await;
-        st.settings.auto_connect = enabled;
-        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+    logged("set_auto_connect", async move {
+        use tauri_plugin_autostart::ManagerExt;
+        let al = handle.autolaunch();
+        let r = if enabled { al.enable() } else { al.disable() };
+        r.map_err(|e| AppError::new("autostart", e.to_string()))?;
+        {
+            let mut st = app.store.lock().await;
+            st.settings.auto_connect = enabled;
+            st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        }
+        emit_state(&handle).await;
+        Ok(())
     }
-    emit_state(&handle).await;
-    Ok(())
+    .await)
 }
 
 /// Switch account / sign out: disconnect our tunnel, forget the password and
 /// the enterprise.
 #[tauri::command]
 async fn logout(handle: AppHandle, app: State<'_, App>) -> Result<()> {
-    let is_owner = app.status.lock().unwrap().get("is_owner").and_then(Value::as_bool).unwrap_or(false);
-    if is_owner {
-        let _ = app.service.call("disconnect", Value::Null).await;
-    }
-    {
-        let mut st = app.store.lock().await;
-        if let (Some(ent), Some(user)) = (st.settings.enterprise.clone(), st.settings.username.clone()) {
-            keychain::delete(&ent, &user)?;
+    logged("logout", async move {
+        let is_owner = app.status.lock().unwrap().get("is_owner").and_then(Value::as_bool).unwrap_or(false);
+        if is_owner {
+            let _ = app.service.call("disconnect", Value::Null).await;
         }
-        let server = st.settings.server.take();
-        if st.settings.auto_connect {
-            use tauri_plugin_autostart::ManagerExt;
-            let _ = handle.autolaunch().disable();
+        {
+            let mut st = app.store.lock().await;
+            if let (Some(ent), Some(user)) = (st.settings.enterprise.clone(), st.settings.username.clone()) {
+                keychain::delete(&ent, &user)?;
+            }
+            let server = st.settings.server.take();
+            if st.settings.auto_connect {
+                use tauri_plugin_autostart::ManagerExt;
+                let _ = handle.autolaunch().disable();
+            }
+            // Keep a migrated server address: it applies to every enterprise.
+            st.settings = store::Settings { server, ..Default::default() };
+            st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
         }
-        // Keep a migrated server address: it applies to every enterprise.
-        st.settings = store::Settings { server, ..Default::default() };
-        st.save().map_err(|e| AppError::new("storage", e.to_string()))?;
+        *app.pending.lock().await = None;
+        *app.refresh_error.lock().unwrap() = None;
+        emit_state(&handle).await;
+        Ok(())
     }
-    *app.pending.lock().await = None;
-    *app.refresh_error.lock().unwrap() = None;
-    emit_state(&handle).await;
-    Ok(())
+    .await)
 }
 
 /// Checks the update manifest now.
 #[tauri::command]
 async fn check_update(handle: AppHandle, app: State<'_, App>) -> Result<Option<updater::Available>> {
-    let Some(url) = updater::UPDATE_URL else {
-        return Err(AppError::new("update_disabled", "this build has no update address"));
-    };
-    let found = updater::check(&app.http, url, env!("CARGO_PKG_VERSION")).await?;
-    *app.update.lock().unwrap() = found.clone();
-    emit_state(&handle).await;
-    Ok(found)
+    logged("check_update", async move {
+        let Some(url) = updater::UPDATE_URL else {
+            return Err(AppError::new("update_disabled", "this build has no update address"));
+        };
+        let found = updater::check(&app.http, url, env!("CARGO_PKG_VERSION")).await?;
+        *app.update.lock().unwrap() = found.clone();
+        emit_state(&handle).await;
+        Ok(found)
+    }
+    .await)
 }
 
 /// Downloads and verifies the available update, starts its installer and
 /// quits (the installer replaces the app and the service).
 #[tauri::command]
 async fn install_update(handle: AppHandle, app: State<'_, App>) -> Result<()> {
-    let Some(a) = app.update.lock().unwrap().clone() else {
-        return Err(AppError::new("update_none", "no update is available"));
-    };
-    let dir = handle.path().app_cache_dir().map_err(|e| AppError::new("storage", e.to_string()))?.join("updates");
-    let h = handle.clone();
-    let path = updater::download(&app.http, &a, &dir, move |received, total| {
-        let _ = h.emit("app://update-progress", json!({"received": received, "total": total}));
-    })
-    .await?;
-    updater::launch(&path)?;
-    let h = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        h.exit(0);
-    });
-    Ok(())
+    logged("install_update", async move {
+        let Some(a) = app.update.lock().unwrap().clone() else {
+            return Err(AppError::new("update_none", "no update is available"));
+        };
+        let dir = handle.path().app_cache_dir().map_err(|e| AppError::new("storage", e.to_string()))?.join("updates");
+        let h = handle.clone();
+        let path = updater::download(&app.http, &a, &dir, move |received, total| {
+            let _ = h.emit("app://update-progress", json!({"received": received, "total": total}));
+        })
+        .await?;
+        updater::launch(&path)?;
+        let h = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            h.exit(0);
+        });
+        Ok(())
+    }
+    .await)
 }
 
 // ---- setup ----------------------------------------------------------------
@@ -378,9 +424,16 @@ fn on_service_notice(handle: &AppHandle, n: Notice) {
             let changed = {
                 let mut s = a.service_state.lock().unwrap();
                 let changed = s.0 != up || s.1.as_ref().map(|e| &e.code) != err.as_ref().map(|e| &e.code);
-                *s = (up, err);
+                *s = (up, err.clone());
                 changed
             };
+            if changed {
+                match &err {
+                    Some(e) if !up => log::warn!("background service unavailable: {} — {}", e.code, e.message),
+                    _ if up => log::info!("background service connected"),
+                    _ => {}
+                }
+            }
             if !up {
                 // The last status is no longer confirmed.
                 tray::update(handle, &json!({"state": "unavailable"}));
@@ -392,6 +445,13 @@ fn on_service_notice(handle: &AppHandle, n: Notice) {
         }
         Notice::Event(ev, data) => {
             if ev == "status" {
+                let failed = |v: &Value| (v.get("state").and_then(Value::as_str) == Some("failed")).then(|| v.get("error").cloned());
+                let prev = a.status.lock().unwrap().clone();
+                if let Some(err) = failed(&data) {
+                    if failed(&prev).is_none() {
+                        log::warn!("connection failed: {}", err.unwrap_or(Value::Null));
+                    }
+                }
                 *a.status.lock().unwrap() = data.clone();
                 tray::update(handle, &data);
             }
@@ -428,35 +488,20 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// Where the app writes crash reports (release builds have no console).
-fn crash_log_path() -> Option<std::path::PathBuf> {
-    #[cfg(windows)]
-    let base = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("FabricLink"));
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join("Library/Logs/FabricLink"));
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let base = std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/state/fabriclink"));
-    base.map(|d| d.join("app.log"))
-}
-
-/// Appends panics to the crash log before the process aborts.
+/// Appends panics to the app log before the process aborts.
 fn install_panic_log() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some(path) = crash_log_path() {
-            use std::io::Write;
-            let _ = std::fs::create_dir_all(path.parent().unwrap());
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                let _ = writeln!(f, "{} panic: {info}", store::now());
-            }
-        }
+        applog::write("PANIC", &info.to_string());
         prev(info);
     }));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    applog::init();
     install_panic_log();
+    log::info!("FabricLink {} starting", env!("CARGO_PKG_VERSION"));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_autostart::init(

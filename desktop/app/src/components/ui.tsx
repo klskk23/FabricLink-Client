@@ -1,6 +1,7 @@
 // Small Material 3 style building blocks on top of Radix primitives.
 
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertDialog, Switch as RadixSwitch } from "radix-ui";
 import { LoaderCircle } from "lucide-react";
@@ -88,12 +89,39 @@ export function Badge({ className, tone, ...props }: ComponentProps<"span"> & Va
 }
 
 /** Inline error text; announced when it appears. */
-export function ErrorText({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
+/**
+ * A localised error; `title` is the technical detail (English, also written
+ * to the app log), revealed on request for support.
+ */
+export function ErrorText({ children, className, title, id }: { children: ReactNode; className?: string; title?: string; id?: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   if (!children) return null;
   return (
-    <p role="alert" title={title} className={cn("text-[13px] text-error", className)}>
-      {children}
-    </p>
+    <div className={cn("text-[13px] text-error", className)}>
+      <p>
+        {/* Only the message is announced; the toggle is not part of it. */}
+        <span id={id} role="alert">
+          {children}
+        </span>
+        {title && (
+          <button
+            type="button"
+            className="ml-2 text-xs text-on-surface-variant underline underline-offset-2 hover:text-on-surface"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? t("errors.hideDetails") : t("errors.showDetails")}
+          </button>
+        )}
+      </p>
+      {open && title && (
+        <div className="mt-1 rounded-md bg-surface-container px-2 py-1.5 text-xs text-on-surface-variant" data-testid="error-details">
+          <p className="font-mono break-all whitespace-pre-wrap select-text">{title}</p>
+          <p className="mt-1">{t("errors.detailsLogged")}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,8 +143,9 @@ export function TextField({
   trailing,
   className,
   id,
+  detail,
   ...props
-}: ComponentProps<"input"> & { label: string; error?: string; trailing?: ReactNode }) {
+}: ComponentProps<"input"> & { label: string; error?: string; detail?: string; trailing?: ReactNode }) {
   const auto = useId();
   const inputId = id ?? auto;
   const errId = `${inputId}-error`;
@@ -136,9 +165,9 @@ export function TextField({
         {trailing && <div className="absolute inset-y-0 right-1 flex items-center">{trailing}</div>}
       </div>
       {error && (
-        <p id={errId} role="alert" className="text-[13px] text-error">
+        <ErrorText id={errId} title={detail}>
           {error}
-        </p>
+        </ErrorText>
       )}
     </div>
   );

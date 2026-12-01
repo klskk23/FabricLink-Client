@@ -112,13 +112,6 @@
     },
     "targetHost": "Host name or IP",
     "targetDns": "Domain or IP",
-    "quickTargets": "Quick targets",
-    "targetKind": {
-      "vpn_server": "VPN server",
-      "tunnel_dns": "Tunnel DNS",
-      "route_gateway": "Gateway",
-      "route": "Route {label}"
-    },
     "dns": {
       "type": "Record type",
       "typeAuto": "Auto",
@@ -322,6 +315,9 @@
     "update_none": "There’s no update to install. Check for updates again.",
     "update_signature": "The download failed verification and was discarded. Nothing was installed. Try again later; if this keeps happening, contact your administrator.",
     "update_launch": "The installer didn’t start. If you declined the administrator prompt, try again.",
-    "unknown": "Something went wrong: {message}"
+    "unknown": "Something went wrong: {message}",
+    "showDetails": "Details",
+    "hideDetails": "Hide details",
+    "detailsLogged": "Also written to the app log (app.log); include it when reporting a problem."
   }
 }

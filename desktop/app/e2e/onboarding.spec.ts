@@ -45,6 +45,19 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("heading", { name: "Enter your enterprise code" })).toBeVisible();
   });
 
+  test("error details reveal the technical message", async ({ page }) => {
+    await launch(page, { onboarded: false });
+    await page.getByLabel("Enterprise code").fill("Nope0000");
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByTestId("error-details")).toHaveCount(0);
+    await page.getByRole("button", { name: "Details" }).click();
+    const details = page.getByTestId("error-details");
+    await expect(details).toBeVisible();
+    await expect(details).toContainText("app.log");
+    await page.getByRole("button", { name: "Hide details" }).click();
+    await expect(details).toHaveCount(0);
+  });
+
   test("an untrusted certificate is explained", async ({ page }) => {
     await launch(page, {
       onboarded: false,

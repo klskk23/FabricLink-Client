@@ -82,7 +82,7 @@ export default function Onboarding() {
               autoCapitalize="off"
               spellCheck={false}
               error={error ? describeError(t, error) : undefined}
-              title={error?.message}
+              detail={error?.message}
             />
             <Button type="submit" size="lg" className="self-end" busy={busy} disabled={busy || !code.trim()}>
               {busy ? t("onboarding.checking") : t("onboarding.next")}
