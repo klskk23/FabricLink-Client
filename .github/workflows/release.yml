@@ -1,6 +1,7 @@
 # Release build: Windows and macOS installers (each tested on a clean runner),
 # update signatures and the update manifest. Nothing is published: download the
-# "fabriclink-release" artifact and upload its files to the update host by hand.
+# "fabriclink-release" artifact and upload its files to the update host by hand
+# (latest.json, the installers and their .sig files, SHA256SUMS).
 #
 # Build-time settings (repository secrets, optional):
 #   FABRICLINK_DEFAULT_SERVER  client API address built into the app
