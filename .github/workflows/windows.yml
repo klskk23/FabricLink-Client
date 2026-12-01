@@ -129,9 +129,12 @@ jobs:
           }
           $ovpn = (Get-ItemProperty 'HKLM:\SOFTWARE\OpenVPN').exe_path
           & $ovpn --version | Select-Object -First 1
+          # The TAP-Windows6 package is OemVista.inf by "TAP-Windows Provider V9".
           $drivers = pnputil /enum-drivers | Out-String
           if ($drivers -notmatch 'ovpn-dco') { throw "ovpn-dco driver missing" }
-          if ($drivers -notmatch 'tap0901') { throw "TAP driver missing" }
+          if ($drivers -notmatch 'TAP-Windows Provider') { throw "TAP driver missing" }
+          Get-NetAdapter -IncludeHidden | Where-Object InterfaceDescription -match 'TAP-Windows|Data Channel Offload' |
+            Format-Table Name, InterfaceDescription, Status -AutoSize | Out-String
           if (Get-Service OpenVPNService -ErrorAction SilentlyContinue) { throw "OpenVPNService should not be installed" }
           if (Get-Process openvpn-gui -ErrorAction SilentlyContinue) { throw "OpenVPN GUI should not be installed" }
 
@@ -193,8 +196,8 @@ jobs:
           if (Test-Path 'HKLM:\SOFTWARE\OpenVPN') { throw "OpenVPN left behind" }
           if (Test-Path "$env:ProgramData\FabricLink") { throw "ProgramData\FabricLink left behind" }
           $drivers = pnputil /enum-drivers | Out-String
-          "ovpn-dco driver present: $($drivers -match 'ovpn-dco'); TAP driver present: $($drivers -match 'tap0901')"
-          if ($drivers -match 'ovpn-dco' -or $drivers -match 'tap0901') { throw "drivers left behind" }
+          "ovpn-dco driver present: $($drivers -match 'ovpn-dco'); TAP driver present: $($drivers -match 'TAP-Windows Provider')"
+          if ($drivers -match 'ovpn-dco' -or $drivers -match 'TAP-Windows Provider') { throw "drivers left behind" }
           "uninstalled cleanly"
 
       - name: Service log (masked)
