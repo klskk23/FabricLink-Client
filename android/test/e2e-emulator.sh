@@ -29,7 +29,12 @@ trap cleanup EXIT
 # Masks every IPv4 address except the public test target 1.1.1.1.
 mask() { sed -E 's/1\.1\.1\.1/@T@/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g; s/@T@/1.1.1.1/g'; }
 ok() { echo "PASS $*" | mask; }
-bad() { echo "FAIL $*" | mask; FAILS=$((FAILS + 1)); }
+bad() {
+  echo "FAIL $*" | mask; FAILS=$((FAILS + 1))
+  # Annotations are readable without access to the job log.
+  [ -n "${GITHUB_ACTIONS:-}" ] && echo "::error::FAIL $*" | mask
+  return 0
+}
 check() { local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
 e2e_log() { adb logcat -d -v raw -s FLE2E:I | tr -d '\r'; }
 core_log() { adb logcat -d -v raw -s FLE2E-log:D | tr -d '\r'; }
@@ -145,5 +150,12 @@ if [ $FAILS -ne 0 ]; then
   core_log | sed -nE 's/^fabriclink: event ([A-Z_]+).*/\1/p' | uniq -c
 fi
 adb logcat -d -b crash | grep -F -B1 -A3 "$PKG" | head -8 | mask
+if [ $FAILS -ne 0 ] && [ -n "${GITHUB_ACTIONS:-}" ]; then
+  { echo "states:"; e2e_log | grep -E "^STATE" | tail -12
+    echo "events:"; core_log | sed -nE 's/^fabriclink: event ([A-Z_]+).*/\1/p' | uniq -c | tail -12
+    echo "am:"; tail -6 "$WORK/am.out"
+    echo "crash:"; adb logcat -d -b crash | grep -F -B1 -A3 "$PKG" | head -8
+  } | mask | python3 -c 'import sys;print("::notice title=e2e summary::"+sys.stdin.read().replace("%","%25").replace("\r","").replace("\n","%0A"))'
+fi
 echo "--- result: $([ $FAILS = 0 ] && echo PASS || echo "FAIL ($FAILS)")"
 exit $FAILS
