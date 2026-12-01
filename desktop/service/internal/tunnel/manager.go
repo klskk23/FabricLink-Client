@@ -88,6 +88,7 @@ type Manager struct {
 	subs  map[chan struct{}]struct{}
 	noDCO map[[32]byte]bool
 	seq   int64
+	info  Info // pushed options of the current session
 }
 
 type session struct {
@@ -222,6 +223,7 @@ func (m *Manager) Connect(owner Owner, req ConnectRequest) (Status, error) {
 		noDCO: m.noDCO[sha256.Sum256([]byte(req.Profile))],
 		stop:  make(chan struct{}), done: make(chan struct{})}
 	m.sess = s
+	m.info = Info{}
 	o, n := owner, req.Node
 	m.updateLocked(func(st *Status) { *st = Status{State: Connecting, Owner: &o, Node: &n, Since: time.Now()} })
 	st := m.st

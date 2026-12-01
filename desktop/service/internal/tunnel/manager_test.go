@@ -290,3 +290,30 @@ func TestParseDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePushReply(t *testing.T) {
+	line := "PUSH: Received control message: 'PUSH_REPLY,redirect-gateway def1 bypass-dhcp,dhcp-option DNS 8.8.8.8,dhcp-option DNS 8.8.4.4,route 10.10.0.0 255.255.0.0,route 192.0.2.9,topology net30,ifconfig 198.18.0.6 198.18.0.5,peer-id 0,cipher AES-256-GCM'"
+	info, ok := parsePushReply(line)
+	if !ok || !info.RedirectGW || info.RouteGateway != "198.18.0.5" ||
+		!slices.Equal(info.DNSServers, []string{"8.8.8.8", "8.8.4.4"}) ||
+		!slices.Equal(info.Routes, []string{"10.10.0.0/16", "192.0.2.9/32"}) {
+		t.Fatalf("info: %+v", info)
+	}
+	if _, ok := parsePushReply("TUN/TAP device tun0 opened"); ok {
+		t.Fatal("not a push reply")
+	}
+}
+
+func TestTunnelInfo(t *testing.T) {
+	m, _ := newTestManager(t, "ok")
+	if m.Tunnel() != nil {
+		t.Fatal("info while idle")
+	}
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	i := m.Tunnel()
+	if i == nil || i.Interface != "tun9" || i.TunnelIP != "10.8.0.6" || i.Remote != "203.0.113.1" || i.NodeID != "n1" ||
+		!slices.Equal(i.DNSServers, []string{"10.8.0.1"}) {
+		t.Fatalf("info: %+v", i)
+	}
+}

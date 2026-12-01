@@ -111,6 +111,7 @@ func fakeOpenVPN() int {
 				fmt.Println("ERROR: " + compressionRejected)
 				continue
 			}
+			fmt.Println("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,route-gateway 10.8.0.1,ifconfig 10.8.0.6 255.255.255.0'")
 			fmt.Println("TUN/TAP device tun9 opened")
 			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
 			if scenario == "crash-once" && n == 1 {

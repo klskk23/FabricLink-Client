@@ -107,6 +107,15 @@ func (m *Manager) launch(s *session) (o outcome) {
 				o.authFailed = true
 			}
 			mu.Unlock()
+			if info, ok := parsePushReply(line); ok {
+				m.mu.Lock()
+				if m.sess == s {
+					remote := m.info.Remote
+					m.info = info
+					m.info.Remote = remote
+				}
+				m.mu.Unlock()
+			}
 			if iface, driver := parseDevice(line); iface != "" {
 				m.update(s, func(st *Status) { st.Interface, st.Driver = iface, driver })
 			}
@@ -166,6 +175,11 @@ func (m *Manager) launch(s *session) (o outcome) {
 					o.connected = true
 					mu.Unlock()
 					now := time.Now()
+					m.mu.Lock()
+					if m.sess == s {
+						m.info.Remote = ev.Remote
+					}
+					m.mu.Unlock()
 					m.update(s, func(st *Status) {
 						st.State, st.TunnelIP, st.Attempt, st.Error = Connected, ev.TunIP, 0, nil
 						if st.ConnectedAt == nil {
