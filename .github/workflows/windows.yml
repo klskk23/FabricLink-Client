@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/windows.yml
       - desktop/app/src-tauri/windows/**
+      - desktop/service/**
 
 permissions:
   contents: read
