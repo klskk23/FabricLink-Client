@@ -199,6 +199,15 @@ jobs:
           echo "app running and connected to the service"
           kill $pid
 
+      - name: Update in place (as the updater's pkg does)
+        run: |
+          before=$(pgrep -x fabriclink-service)
+          sudo installer -pkg FabricLink-*.pkg -target /
+          for i in $(seq 1 20); do now=$(pgrep -x fabriclink-service || true); [ -n "$now" ] && [ "$now" != "$before" ] && [ -S /var/run/fabriclink-service.sock ] && break; sleep 1; done
+          echo "service pid $before -> ${now:-none}"
+          [ -n "$now" ] && [ "$now" != "$before" ] || { echo "service was not restarted by the update"; exit 1; }
+          $FL/flctl hello >/dev/null && echo "updated in place"
+
       - name: Uninstall
         run: |
           sudo $FL/uninstall.sh

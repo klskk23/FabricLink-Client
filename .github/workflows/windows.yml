@@ -209,6 +209,22 @@ jobs:
           "app connected to the service"
           Stop-Process -Id $p.Id -Force
 
+      - name: Update in place (as the updater does)
+        run: |
+          $before = (Get-CimInstance Win32_Service -Filter "Name='fabriclink-service'").ProcessId
+          $p = Start-Process $env:SETUP -ArgumentList '/S', '/UPDATE' -Wait -PassThru
+          "update installer exit: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "update failed" }
+          Start-Sleep 3
+          $svc = Get-CimInstance Win32_Service -Filter "Name='fabriclink-service'"
+          "service pid $before -> $($svc.ProcessId), state $($svc.State)"
+          if ($svc.State -ne 'Running' -or $svc.ProcessId -eq $before) { throw "service was not restarted by the update" }
+          if (-not (Test-Path 'HKLM:\SOFTWARE\OpenVPN')) { throw "the update removed OpenVPN" }
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\FabricLink').InstalledOpenVPN -ne 1) { throw "the update lost the OpenVPN ownership flag" }
+          & (Join-Path $env:INSTDIR flctl.exe) hello | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "service not answering after the update" }
+          "updated in place"
+
       - name: Uninstall silently
         run: |
           Start-Process (Join-Path $env:INSTDIR uninstall.exe) -ArgumentList '/S' -Wait | Out-Null

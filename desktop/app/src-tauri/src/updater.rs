@@ -241,6 +241,26 @@ mod tests {
         assert_eq!(verify(FIXTURE, &sig_b64).unwrap_err().code, "update_signature");
     }
 
+    /// Checks a release folder (the "fabriclink-release" artifact) given in
+    /// FABRICLINK_TEST_RELEASE_DIR: every installer in latest.json must
+    /// verify against the built-in key. Skipped otherwise.
+    #[test]
+    fn release_artifacts_verify() {
+        let Ok(dir) = std::env::var("FABRICLINK_TEST_RELEASE_DIR") else { return };
+        let dir = std::path::Path::new(&dir);
+        let m: Manifest = serde_json::from_slice(&std::fs::read(dir.join("latest.json")).unwrap()).unwrap();
+        assert!(!m.platforms.is_empty());
+        for (platform, e) in &m.platforms {
+            let file = dir.join(e.url.rsplit('/').next().unwrap());
+            let data = std::fs::read(&file).unwrap();
+            verify(&data, &e.signature).unwrap_or_else(|err| panic!("{platform}: {err}"));
+            let mut bad = data.clone();
+            let n = bad.len() / 2;
+            bad[n] ^= 0xff;
+            assert!(verify(&bad, &e.signature).is_err(), "{platform}: tampered installer accepted");
+        }
+    }
+
     #[test]
     fn version_order() {
         assert!(is_newer("0.2.0", "0.1.9"));
