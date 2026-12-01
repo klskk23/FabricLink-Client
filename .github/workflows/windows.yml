@@ -40,12 +40,15 @@ jobs:
 
       - name: Fetch the official OpenVPN MSI (pinned hash)
         run: |
-          Get-Content desktop/app/src-tauri/windows/openvpn.pin | Where-Object { $_ -match '^[A-Z_]+=' } |
-            ForEach-Object { $k, $v = $_ -split "=", 2; Set-Item "env:$k" $v.Trim() }
+          $pin = Get-Content desktop/app/src-tauri/windows/openvpn.pin -Raw
+          $url = [regex]::Match($pin, '(?m)^OPENVPN_MSI_URL=(\S+)').Groups[1].Value
+          $want = [regex]::Match($pin, '(?m)^OPENVPN_MSI_SHA256=([0-9a-fA-F]{64})').Groups[1].Value
+          if (-not $url -or -not $want) { throw "openvpn.pin is incomplete" }
           New-Item -ItemType Directory -Force desktop/app/redist/windows | Out-Null
-          Invoke-WebRequest $env:OPENVPN_MSI_URL -OutFile desktop/app/redist/windows/OpenVPN.msi
+          Invoke-WebRequest $url -OutFile desktop/app/redist/windows/OpenVPN.msi
           $h = (Get-FileHash desktop/app/redist/windows/OpenVPN.msi -Algorithm SHA256).Hash
-          if ($h -ne $env:OPENVPN_MSI_SHA256) { throw "OpenVPN MSI hash mismatch: $h" }
+          "expected $want, got $h"
+          if ($h -ne $want) { throw "OpenVPN MSI hash mismatch" }
 
       - name: Signing certificate
         env:
