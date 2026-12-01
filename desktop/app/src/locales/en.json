@@ -253,8 +253,6 @@
     "filter": "Filter components",
     "loading": "Loading licences…",
     "loadFailed": "Couldn’t load the licence list.",
-    "summary_one": "{count} component",
-    "summary_other": "{count} components",
     "noMatch": "No component matches the filter.",
     "group": {
       "bundled": "Included programs",

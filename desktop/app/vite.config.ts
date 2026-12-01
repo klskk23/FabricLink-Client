@@ -9,6 +9,10 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
+  // The licence list (src/generated/licenses.json, ~650 kB of licence texts)
+  // is a chunk of its own, loaded only by the licences view.
+  build: { chunkSizeWarningLimit: 800 },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

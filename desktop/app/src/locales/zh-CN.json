@@ -251,7 +251,6 @@
     "filter": "筛选组件",
     "loading": "正在加载许可信息…",
     "loadFailed": "无法加载许可列表。",
-    "summary_other": "{count} 个组件",
     "noMatch": "没有符合筛选条件的组件。",
     "group": {
       "bundled": "附带的程序",

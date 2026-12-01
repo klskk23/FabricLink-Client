@@ -200,18 +200,20 @@ export default function SettingsPage() {
               </Row>
             </dl>
             <UpdateCheck />
-            <button
-              ref={licensesButton}
-              type="button"
-              onClick={() => setLicenses(true)}
-              className="state-layer -mx-2 mt-3 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg border-t border-outline-variant px-2 pt-3 pb-2 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{t("settings.licenses")}</span>
-                <span className="block text-xs text-on-surface-variant">{t("settings.licensesHint")}</span>
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-            </button>
+            <div className="mt-3 border-t border-outline-variant pt-2">
+              <button
+                ref={licensesButton}
+                type="button"
+                onClick={() => setLicenses(true)}
+                className="state-layer -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{t("settings.licenses")}</span>
+                  <span className="block text-xs text-on-surface-variant">{t("settings.licensesHint")}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              </button>
+            </div>
           </Card>
 
           <ConfirmDialog
