@@ -50,6 +50,23 @@ export interface AppView {
   service_error: AppError | null;
   status: StatusView;
   version: string;
+  /** False when this build has no update address. */
+  updates_enabled: boolean;
+  /** A newer version found by the last update check. */
+  update: UpdateInfo | null;
+}
+
+/** A newer FabricLink release (check_update, AppView.update). */
+export interface UpdateInfo {
+  version: string;
+  notes?: string | null;
+  pub_date?: string | null;
+}
+
+/** Payload of "app://update-progress": bytes downloaded so far. */
+export interface UpdateProgress {
+  received: number;
+  total: number | null;
 }
 
 export interface LogEntry {

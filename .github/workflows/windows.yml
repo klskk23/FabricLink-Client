@@ -71,6 +71,12 @@ jobs:
             ../app/src-tauri/windows/sign.ps1 $f
           }
 
+      - name: Tauri's NSIS tools (cached; downloads from GitHub are flaky)
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\tauri
+          key: tauri-nsis-${{ hashFiles('desktop/app/package-lock.json') }}
+
       - name: Build the installer
         working-directory: desktop/app
         env:
@@ -79,7 +85,15 @@ jobs:
           FABRICLINK_UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
         run: |
           npm ci
-          npx tauri build --config src-tauri/windows/bundle.conf.json
+          # The bundler fetches NSIS tools on a cold cache; retry transient
+          # download/hash failures.
+          for ($i = 1; $i -le 3; $i++) {
+            npx tauri build --config src-tauri/windows/bundle.conf.json
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($i -eq 3) { throw "tauri build failed" }
+            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\tauri" -ErrorAction SilentlyContinue
+            Start-Sleep 10
+          }
           Get-ChildItem src-tauri/target/release/bundle/nsis
 
       - uses: actions/upload-artifact@v4

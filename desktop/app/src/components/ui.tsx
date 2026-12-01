@@ -158,7 +158,7 @@ export function Switch({ className, ...props }: ComponentProps<typeof RadixSwitc
   );
 }
 
-/** A confirmation dialog. */
+/** A confirmation dialog; `children` go between the description and the buttons. */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -169,6 +169,8 @@ export function ConfirmDialog({
   onConfirm,
   busy,
   error,
+  confirmVariant = "danger",
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -179,6 +181,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   busy?: boolean;
   error?: string;
+  confirmVariant?: "danger" | "filled";
+  children?: ReactNode;
 }) {
   return (
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
@@ -187,6 +191,7 @@ export function ConfirmDialog({
         <AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-surface-container-high p-6 text-on-surface shadow-xl">
           <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-3 text-sm text-on-surface-variant">{description}</AlertDialog.Description>
+          {children}
           {error && <ErrorText className="mt-3">{error}</ErrorText>}
           <div className="mt-6 flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
@@ -195,7 +200,7 @@ export function ConfirmDialog({
               </Button>
             </AlertDialog.Cancel>
             <Button
-              variant="danger"
+              variant={confirmVariant}
               busy={busy}
               disabled={busy}
               onClick={(e) => {

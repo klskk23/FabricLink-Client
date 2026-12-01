@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, LoaderCircle, ScrollText, Settings as Settings
 import { AppProvider, inUseByOther, useAppState, useView } from "./state/app";
 import { Button } from "./components/ui";
 import { Logo } from "./components/Logo";
+import { UpdateBanner } from "./components/Update";
 import { describeError } from "./lib/errors";
 import { cn } from "./lib/utils";
 import Onboarding from "./pages/Onboarding";
@@ -116,6 +117,7 @@ function Shell() {
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         <ServiceBanner />
+        <UpdateBanner />
         {PAGES.map(({ id, Component }) =>
           visited.has(id) ? (
             <div key={id} hidden={page !== id} className="min-h-0 flex-1" data-page={id}>

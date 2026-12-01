@@ -1,18 +1,81 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LogOut } from "lucide-react";
-import { api } from "../bridge";
+import { ChevronRight, LogOut, RefreshCw } from "lucide-react";
+import { api, toAppError } from "../bridge";
 import { Button, Card, CardTitle, ConfirmDialog, ErrorText, Switch } from "../components/ui";
 import { Page } from "../components/Page";
+import { UpdateDialog, describeUpdateError } from "../components/Update";
 import { describeError } from "../lib/errors";
 import { useAppState, useView } from "../state/app";
-import type { AppError } from "../types";
+import type { AppError, UpdateInfo } from "../types";
+import LicensesPage from "./Licenses";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-6 border-t border-outline-variant py-2.5 first:border-0">
       <dt className="text-sm text-on-surface-variant">{label}</dt>
       <dd className="min-w-0 truncate text-right text-sm font-medium">{children}</dd>
+    </div>
+  );
+}
+
+/** "Check for updates" with its outcome; only an explanation in builds without updates. */
+function UpdateCheck() {
+  const { t } = useTranslation();
+  const view = useView();
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<{ found: UpdateInfo | null } | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
+  const [dialog, setDialog] = useState(false);
+
+  if (!view.updates_enabled) {
+    return (
+      <p className="mt-3 border-t border-outline-variant pt-4 text-xs text-on-surface-variant" data-testid="update-status">
+        {t("settings.updatesDisabled")}
+      </p>
+    );
+  }
+
+  const check = async () => {
+    setChecking(true);
+    setError(null);
+    try {
+      setResult({ found: await api.checkUpdate() });
+    } catch (e) {
+      setResult(null);
+      setError(toAppError(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  // The latest check's answer, else what the periodic check found.
+  const found = result ? result.found : view.update;
+  return (
+    <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
+      <div className="min-w-0 text-xs" aria-live="polite" data-testid="update-status">
+        {error ? (
+          <ErrorText title={error.message}>{describeUpdateError(t, error)}</ErrorText>
+        ) : found ? (
+          <span className="text-sm font-medium">{t("updates.available", { version: found.version })}</span>
+        ) : result ? (
+          <span className="text-sm">{t("settings.upToDate")}</span>
+        ) : (
+          <span className="text-on-surface-variant">{t("settings.autoCheckHint")}</span>
+        )}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        {found && !checking && (
+          <Button size="sm" onClick={() => setDialog(true)}>
+            {t("updates.update")}
+          </Button>
+        )}
+        <Button variant="outlined" size="sm" busy={checking} disabled={checking} onClick={() => void check()}>
+          {!checking && <RefreshCw aria-hidden="true" />}
+          {checking ? t("settings.checking") : t("settings.checkUpdates")}
+        </Button>
+      </div>
+      {found && <UpdateDialog update={found} open={dialog} onOpenChange={setDialog} />}
     </div>
   );
 }
@@ -27,6 +90,8 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<AppError | null>(null);
+  const [licenses, setLicenses] = useState(false);
+  const licensesButton = useRef<HTMLButtonElement>(null);
 
   const setAuto = async (enabled: boolean) => {
     setAutoPending(enabled);
@@ -57,93 +122,116 @@ export default function SettingsPage() {
 
   const live = view.nodes.filter((n) => !n.offline).length;
 
+  const closeLicenses = () => {
+    setLicenses(false);
+    requestAnimationFrame(() => licensesButton.current?.focus());
+  };
+
   return (
-    <Page title={t("nav.settings")}>
-      <Card aria-labelledby="settings-account">
-        <CardTitle id="settings-account" className="mb-2">
-          {t("settings.account")}
-        </CardTitle>
-        <dl>
-          <Row label={t("settings.enterprise")}>
-            {view.enterprise} <span className="font-normal text-on-surface-variant">· {t("servers.count", { count: live })}</span>
-          </Row>
-          <Row label={t("settings.username")}>{view.username}</Row>
-        </dl>
-        <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
-          <p className="text-xs text-on-surface-variant">{t("settings.signOutHint")}</p>
-          <Button variant="outlined" className="border-error text-error" onClick={() => setConfirm(true)}>
-            <LogOut aria-hidden="true" />
-            {t("settings.signOut")}
-          </Button>
-        </div>
-      </Card>
+    <>
+      {licenses && <LicensesPage onBack={closeLicenses} />}
+      <div hidden={licenses} className="h-full">
+        <Page title={t("nav.settings")}>
+          <Card aria-labelledby="settings-account">
+            <CardTitle id="settings-account" className="mb-2">
+              {t("settings.account")}
+            </CardTitle>
+            <dl>
+              <Row label={t("settings.enterprise")}>
+                {view.enterprise} <span className="font-normal text-on-surface-variant">· {t("servers.count", { count: live })}</span>
+              </Row>
+              <Row label={t("settings.username")}>{view.username}</Row>
+            </dl>
+            <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
+              <p className="text-xs text-on-surface-variant">{t("settings.signOutHint")}</p>
+              <Button variant="outlined" className="border-error text-error" onClick={() => setConfirm(true)}>
+                <LogOut aria-hidden="true" />
+                {t("settings.signOut")}
+              </Button>
+            </div>
+          </Card>
 
-      <Card aria-labelledby="settings-connection">
-        <CardTitle id="settings-connection" className="mb-3">
-          {t("settings.connection")}
-        </CardTitle>
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <label htmlFor={switchId} className="text-sm font-medium">
-              {t("settings.autoConnect")}
-            </label>
-            <p id={`${switchId}-hint`} className="text-xs text-on-surface-variant">
-              {t("settings.autoConnectHint")}
-            </p>
-          </div>
-          <Switch
-            id={switchId}
-            aria-describedby={`${switchId}-hint`}
-            checked={autoPending ?? view.auto_connect}
-            disabled={autoPending !== null}
-            onCheckedChange={(v) => void setAuto(v)}
+          <Card aria-labelledby="settings-connection">
+            <CardTitle id="settings-connection" className="mb-3">
+              {t("settings.connection")}
+            </CardTitle>
+            <div className="flex items-center justify-between gap-6">
+              <div>
+                <label htmlFor={switchId} className="text-sm font-medium">
+                  {t("settings.autoConnect")}
+                </label>
+                <p id={`${switchId}-hint`} className="text-xs text-on-surface-variant">
+                  {t("settings.autoConnectHint")}
+                </p>
+              </div>
+              <Switch
+                id={switchId}
+                aria-describedby={`${switchId}-hint`}
+                checked={autoPending ?? view.auto_connect}
+                disabled={autoPending !== null}
+                onCheckedChange={(v) => void setAuto(v)}
+              />
+            </div>
+            <ErrorText className="mt-2" title={autoError?.message}>
+              {autoError ? describeError(t, autoError) : null}
+            </ErrorText>
+          </Card>
+
+          <Card aria-labelledby="settings-language">
+            <CardTitle id="settings-language" className="mb-2">
+              {t("settings.language")}
+            </CardTitle>
+            <p className="text-sm font-medium">{t("settings.languageValue")}</p>
+            <p className="text-xs text-on-surface-variant">{t("settings.languageHint")}</p>
+          </Card>
+
+          <Card aria-labelledby="settings-about">
+            <CardTitle id="settings-about" className="mb-2">
+              {t("settings.about")}
+            </CardTitle>
+            <dl>
+              <Row label={t("settings.version")}>
+                <span className="font-mono" data-testid="version">
+                  FabricLink {view.version}
+                </span>
+              </Row>
+              <Row label={t("settings.server")}>
+                <span className="font-mono">{view.server}</span>
+              </Row>
+            </dl>
+            <UpdateCheck />
+            <button
+              ref={licensesButton}
+              type="button"
+              onClick={() => setLicenses(true)}
+              className="state-layer -mx-2 mt-3 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg border-t border-outline-variant px-2 pt-3 pb-2 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{t("settings.licenses")}</span>
+                <span className="block text-xs text-on-surface-variant">{t("settings.licensesHint")}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+            </button>
+          </Card>
+
+          <ConfirmDialog
+            open={confirm}
+            onOpenChange={(o) => {
+              if (!signingOut) {
+                setConfirm(o);
+                setSignOutError(null);
+              }
+            }}
+            title={t("settings.signOutTitle")}
+            description={t("settings.signOutMessage")}
+            confirmLabel={signingOut ? t("settings.signingOut") : t("settings.signOutConfirm")}
+            cancelLabel={t("common.cancel")}
+            onConfirm={() => void signOut()}
+            busy={signingOut}
+            error={signOutError ? describeError(t, signOutError) : undefined}
           />
-        </div>
-        <ErrorText className="mt-2" title={autoError?.message}>
-          {autoError ? describeError(t, autoError) : null}
-        </ErrorText>
-      </Card>
-
-      <Card aria-labelledby="settings-language">
-        <CardTitle id="settings-language" className="mb-2">
-          {t("settings.language")}
-        </CardTitle>
-        <p className="text-sm font-medium">{t("settings.languageValue")}</p>
-        <p className="text-xs text-on-surface-variant">{t("settings.languageHint")}</p>
-      </Card>
-
-      <Card aria-labelledby="settings-about">
-        <CardTitle id="settings-about" className="mb-2">
-          {t("settings.about")}
-        </CardTitle>
-        <dl>
-          <Row label={t("settings.version")}>
-            <span className="font-mono" data-testid="version">
-              FabricLink {view.version}
-            </span>
-          </Row>
-          <Row label={t("settings.server")}>
-            <span className="font-mono">{view.server}</span>
-          </Row>
-        </dl>
-      </Card>
-
-      <ConfirmDialog
-        open={confirm}
-        onOpenChange={(o) => {
-          if (!signingOut) {
-            setConfirm(o);
-            setSignOutError(null);
-          }
-        }}
-        title={t("settings.signOutTitle")}
-        description={t("settings.signOutMessage")}
-        confirmLabel={signingOut ? t("settings.signingOut") : t("settings.signOutConfirm")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => void signOut()}
-        busy={signingOut}
-        error={signOutError ? describeError(t, signOutError) : undefined}
-      />
-    </Page>
+        </Page>
+      </div>
+    </>
   );
 }

@@ -79,6 +79,9 @@ export const api = {
   disconnect: () => invoke<unknown>("vpn_disconnect"),
   setAutoConnect: (enabled: boolean) => invoke<void>("set_auto_connect", { enabled }),
   logout: () => invoke<void>("logout"),
+  checkUpdate: () => invoke<import("./types").UpdateInfo | null>("check_update"),
+  /** Downloads, verifies and starts the installer; the app quits shortly after. */
+  installUpdate: () => invoke<void>("install_update"),
   service: <T>(method: string, params?: unknown) =>
     invoke<T>("service_call", params === undefined ? { method } : { method, params }),
 };

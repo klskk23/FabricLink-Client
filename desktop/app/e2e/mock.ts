@@ -48,6 +48,24 @@ export interface MockConfig {
   /** Drop diag events (ping/trace progress), to exercise the diag.run fallback. */
   dropDiagEvents?: boolean;
   pingIntervalMs?: number;
+  /** False for a build without an update address (default true). */
+  updatesEnabled?: boolean;
+  /** Update already found by the periodic check (AppView.update). */
+  update?: MockUpdate | null;
+  /** What check_update finds (default: nothing newer). */
+  latest?: MockUpdate | null;
+  /** install_update: download size, or null for an unknown size (default 3 MiB). */
+  updateSize?: number | null;
+  /** install_update: delay between progress events (default 60 ms). */
+  updateStepMs?: number;
+  /** install_update fails with this after the download (e.g. update_signature). */
+  installError?: MockError | null;
+}
+
+export interface MockUpdate {
+  version: string;
+  notes?: string | null;
+  pub_date?: string | null;
 }
 
 export interface MockControl {
@@ -103,6 +121,8 @@ export function installMock(config: MockConfig = {}): void {
     service_error: cfg.serviceError ?? null,
     status: { state: "idle", since: now(), rx_bytes: 0, tx_bytes: 0, rx_rate: 0, tx_rate: 0, is_owner: false, ...cfg.status },
     version: "0.1.0",
+    updates_enabled: cfg.updatesEnabled ?? true,
+    update: cfg.update ?? null,
   };
   let password = cfg.savedPassword ?? "secret";
   const accepted = cfg.password ?? "secret";
@@ -423,6 +443,24 @@ export function installMock(config: MockConfig = {}): void {
       if (view.status.is_owner && activeStates.includes(view.status.state)) await disconnect();
       Object.assign(view, { onboarded: false, enterprise: null, username: null, nodes: [], selected_node: null, auto_connect: false, last_refresh: null, refresh_error: null });
       pushState();
+      return null;
+    },
+    check_update: async () => {
+      await later(100);
+      if (!view.updates_enabled) fail("update_disabled", "this build has no update address");
+      view.update = cfg.latest ?? null;
+      pushState();
+      return view.update;
+    },
+    install_update: async () => {
+      if (!view.update) fail("update_none", "no update is available");
+      const total = cfg.updateSize === undefined ? 3 * 1024 * 1024 : cfg.updateSize;
+      const size = total ?? 2 * 1024 * 1024;
+      for (let step = 1; step <= 4; step++) {
+        await later(cfg.updateStepMs ?? 60);
+        emit("app://update-progress", { received: Math.round((size * step) / 4), total });
+      }
+      if (cfg.installError) throw cfg.installError;
       return null;
     },
     "plugin:clipboard-manager|write_text": ({ text }) => {

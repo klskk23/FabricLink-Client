@@ -13,7 +13,7 @@ on:
   # Until merged to main (workflow_dispatch needs the default branch).
   push:
     branches: [m2]
-    paths: [.github/workflows/release.yml]
+    paths: [.github/workflows/release.yml, .github/workflows/windows.yml]
 
 permissions:
   contents: read

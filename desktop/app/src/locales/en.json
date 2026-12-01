@@ -219,7 +219,58 @@
     "languageHint": "FabricLink follows the system language.",
     "about": "About",
     "version": "Version",
-    "server": "Server address"
+    "server": "Server address",
+    "updates": "Updates",
+    "checkUpdates": "Check for updates",
+    "checking": "Checking…",
+    "autoCheckHint": "FabricLink checks for updates automatically.",
+    "upToDate": "FabricLink is up to date.",
+    "updatesDisabled": "This build of FabricLink doesn’t check for updates. Ask your administrator for new versions.",
+    "licenses": "Open-source licences",
+    "licensesHint": "Third-party software included with FabricLink and its licences."
+  },
+  "updates": {
+    "available": "FabricLink {version} is available.",
+    "update": "Update",
+    "title": "Update to FabricLink {version}?",
+    "confirmWindows": "The update is downloaded and checked, then its installer starts. Windows asks for administrator approval, and the installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
+    "confirmMacos": "The update is downloaded and checked, then opened in Installer, which asks for an administrator password. The installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
+    "confirmOther": "The update is downloaded and checked, then its installer starts and asks for administrator approval. The installer updates FabricLink and its background service. The VPN disconnects while the background service restarts, and FabricLink closes.",
+    "notes": "What’s new",
+    "install": "Download and install",
+    "retry": "Try again",
+    "downloading": "Downloading…",
+    "progressLabel": "Download progress",
+    "progress": "{received} of {total} ({percent}%)",
+    "progressUnknown": "{received} downloaded",
+    "starting": "Starting the installer…",
+    "startingHint": "Starting the installer… FabricLink closes in a moment. Follow the installer to finish the update.",
+    "storage": "Couldn’t save the update on this computer. Check the free disk space and try again."
+  },
+  "licenses": {
+    "title": "Open-source licences",
+    "intro": "FabricLink includes the following third-party software. Select a component to read its licence.",
+    "filter": "Filter components",
+    "loading": "Loading licences…",
+    "loadFailed": "Couldn’t load the licence list.",
+    "summary_one": "{count} component",
+    "summary_other": "{count} components",
+    "noMatch": "No component matches the filter.",
+    "group": {
+      "bundled": "Included programs",
+      "npm": "User interface (npm packages)",
+      "rust": "App (Rust crates)",
+      "go": "Background service (Go modules)"
+    },
+    "project": "Project",
+    "source": "Source code",
+    "licence": "Licence",
+    "noText": "This package doesn’t include a licence text. See the project page for its terms.",
+    "note": {
+      "openvpn": "On macOS, FabricLink includes OpenVPN built from the source code below. On Windows, the FabricLink installer includes the official OpenVPN installer ({msi}) from OpenVPN Inc., which installs OpenVPN and the libraries it uses with their own licence information.",
+      "openvpnLibrary": "Built into OpenVPN in the macOS version of FabricLink.",
+      "lz4": "Only the LZ4 library (the lib directory, BSD-2-Clause) is included, built into OpenVPN in the macOS version of FabricLink."
+    }
   },
   "errors": {
     "enterprise_not_found": "No enterprise with this code. Check the code and try again.",
@@ -267,6 +318,12 @@
     "unsupported": "This test isn’t supported on this system.",
     "too_many_runs": "Too many tests are running. Stop another test first.",
     "run_not_found": "The test has ended or expired.",
+    "update_disabled": "This build of FabricLink doesn’t check for updates.",
+    "update_unavailable": "Couldn’t reach the update server. Check your network and try again.",
+    "update_invalid": "The update information from the server isn’t valid. Try again later.",
+    "update_none": "There’s no update to install. Check for updates again.",
+    "update_signature": "The download failed verification and was discarded. Nothing was installed. Try again later; if this keeps happening, contact your administrator.",
+    "update_launch": "The installer didn’t start. If you declined the administrator prompt, try again.",
     "unknown": "Something went wrong: {message}"
   }
 }

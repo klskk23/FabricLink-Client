@@ -217,7 +217,57 @@
     "languageHint": "FabricLink 跟随系统语言。",
     "about": "关于",
     "version": "版本",
-    "server": "服务器地址"
+    "server": "服务器地址",
+    "updates": "更新",
+    "checkUpdates": "检查更新",
+    "checking": "正在检查…",
+    "autoCheckHint": "FabricLink 会自动检查更新。",
+    "upToDate": "FabricLink 已是最新版本。",
+    "updatesDisabled": "此版本的 FabricLink 不检查更新。如需新版本，请联系管理员。",
+    "licenses": "开源许可",
+    "licensesHint": "FabricLink 包含的第三方软件及其许可证。"
+  },
+  "updates": {
+    "available": "FabricLink {version} 已发布。",
+    "update": "更新",
+    "title": "更新到 FabricLink {version}？",
+    "confirmWindows": "将下载并校验更新，然后启动安装程序。Windows 会请求管理员授权，安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
+    "confirmMacos": "将下载并校验更新，然后在“安装器”中打开，安装器会要求输入管理员密码。安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
+    "confirmOther": "将下载并校验更新，然后启动安装程序并请求管理员授权。安装程序会同时更新 FabricLink 和后台服务。后台服务重启期间 VPN 会断开，FabricLink 将关闭。",
+    "notes": "更新内容",
+    "install": "下载并安装",
+    "retry": "重试",
+    "downloading": "正在下载…",
+    "progressLabel": "下载进度",
+    "progress": "{received} / {total}（{percent}%）",
+    "progressUnknown": "已下载 {received}",
+    "starting": "正在启动安装程序…",
+    "startingHint": "正在启动安装程序… FabricLink 即将关闭，请按安装程序的提示完成更新。",
+    "storage": "无法在本机保存更新文件。请检查磁盘剩余空间后重试。"
+  },
+  "licenses": {
+    "title": "开源许可",
+    "intro": "FabricLink 包含以下第三方软件。选择组件即可查看其许可证。",
+    "filter": "筛选组件",
+    "loading": "正在加载许可信息…",
+    "loadFailed": "无法加载许可列表。",
+    "summary_other": "{count} 个组件",
+    "noMatch": "没有符合筛选条件的组件。",
+    "group": {
+      "bundled": "附带的程序",
+      "npm": "界面（npm 包）",
+      "rust": "应用（Rust crate）",
+      "go": "后台服务（Go 模块）"
+    },
+    "project": "项目",
+    "source": "源代码",
+    "licence": "许可证",
+    "noText": "该软件包未附带许可证全文，请在项目主页查看其许可条款。",
+    "note": {
+      "openvpn": "macOS 版 FabricLink 附带由下方源代码构建的 OpenVPN。Windows 版 FabricLink 安装程序附带 OpenVPN Inc. 的官方 OpenVPN 安装程序（{msi}），它安装 OpenVPN 及其使用的库，并附有各自的许可信息。",
+      "openvpnLibrary": "在 macOS 版 FabricLink 中编译进 OpenVPN。",
+      "lz4": "仅包含 LZ4 库（lib 目录，BSD-2-Clause 许可），在 macOS 版 FabricLink 中编译进 OpenVPN。"
+    }
   },
   "errors": {
     "enterprise_not_found": "企业不存在，请检查企业号。",
@@ -265,6 +315,12 @@
     "unsupported": "当前系统不支持这项测试。",
     "too_many_runs": "同时运行的测试太多，请先停止其他测试。",
     "run_not_found": "测试已结束或已过期。",
+    "update_disabled": "此版本的 FabricLink 不检查更新。",
+    "update_unavailable": "无法连接更新服务器。请检查网络后重试。",
+    "update_invalid": "服务器返回的更新信息无效。请稍后重试。",
+    "update_none": "当前没有可安装的更新。请重新检查更新。",
+    "update_signature": "下载的更新未通过校验，已被丢弃，未安装任何内容。请稍后重试；如果一直出现此问题，请联系管理员。",
+    "update_launch": "安装程序未能启动。如果你拒绝了管理员授权，请重试。",
     "unknown": "程序出现错误：{message}"
   }
 }
