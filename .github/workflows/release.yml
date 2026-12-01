@@ -1,0 +1,78 @@
+# Release build: Windows and macOS installers (each tested on a clean runner),
+# update signatures and the update manifest. Nothing is published: download the
+# "fabriclink-release" artifact and upload its files to the update host by hand.
+#
+# Build-time settings (repository secrets, optional):
+#   FABRICLINK_DEFAULT_SERVER  client API address built into the app
+#   FABRICLINK_UPDATE_URL      address of latest.json; the installers are
+#                              expected next to it
+name: release
+
+on:
+  workflow_dispatch:
+  # Until merged to main (workflow_dispatch needs the default branch).
+  push:
+    branches: [m2]
+    paths: [.github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+  macos:
+    uses: ./.github/workflows/macos.yml
+    secrets: inherit
+
+  publish:
+    needs: [windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: desktop/app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-windows
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-macos
+          path: release
+      - name: Sign for the updater and write latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
+        run: |
+          cd release
+          ver=$(python3 -c 'import json;print(json.load(open("../desktop/app/src-tauri/tauri.conf.json"))["version"])')
+          win=$(ls *-setup.exe); mac=$(ls *.pkg)
+          for f in "$win" "$mac"; do npx --yes @tauri-apps/cli@2 signer sign "$f" >/dev/null; done
+          base="${UPDATE_URL%/*}"; [ -n "$UPDATE_URL" ] || base="https://updates.example.com/fabriclink"
+          python3 - "$ver" "$base" "$win" "$mac" <<'PY'
+          import json, sys, datetime
+          ver, base, win, mac = sys.argv[1:]
+          sig = lambda f: open(f + ".sig").read().strip()
+          json.dump({
+              "version": ver,
+              "notes": f"FabricLink {ver}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": {
+                  "windows-x86_64": {"url": f"{base}/{win}", "signature": sig(win)},
+                  "darwin-universal": {"url": f"{base}/{mac}", "signature": sig(mac)},
+              },
+          }, open("latest.json", "w"), indent=2)
+          PY
+          sha256sum "$win" "$mac" > SHA256SUMS
+          ls -l; cat latest.json | sed -E 's/"signature": "[^"]{20}[^"]*"/"signature": "…"/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabriclink-release
+          path: release/
+          retention-days: 30

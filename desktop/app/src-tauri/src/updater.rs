@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, Result};
 
 /// Manifest address, set at build time; without it updates are off.
-pub const UPDATE_URL: Option<&str> = option_env!("FABRICLINK_UPDATE_URL");
+pub const UPDATE_URL: Option<&str> = match option_env!("FABRICLINK_UPDATE_URL") {
+    Some(s) if !s.is_empty() => Some(s),
+    _ => None,
+};
 
 /// Base64 of the minisign public key file (`tauri signer generate`).
 const PUBLIC_KEY: &str = include_str!("../updater.pub");

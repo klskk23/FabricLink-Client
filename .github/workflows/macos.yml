@@ -7,6 +7,7 @@ name: macos
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [m2]
     paths:
@@ -74,6 +75,10 @@ jobs:
 
       - name: App (universal)
         working-directory: desktop/app
+        env:
+          # Unset (empty) until the product domain and update hosting are decided.
+          FABRICLINK_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FABRICLINK_UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
         run: |
           npm ci
           npx tauri build --target universal-apple-darwin --config src-tauri/macos/bundle.conf.json

@@ -6,6 +6,7 @@ name: windows
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [m2]
     paths:
@@ -72,6 +73,10 @@ jobs:
 
       - name: Build the installer
         working-directory: desktop/app
+        env:
+          # Unset (empty) until the product domain and update hosting are decided.
+          FABRICLINK_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FABRICLINK_UPDATE_URL: ${{ secrets.FABRICLINK_UPDATE_URL }}
         run: |
           npm ci
           npx tauri build --config src-tauri/windows/bundle.conf.json

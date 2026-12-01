@@ -26,8 +26,8 @@ use store::Store;
 /// Default client API address, set at build time (the product domain is not
 /// in the repository).
 pub const DEFAULT_SERVER: &str = match option_env!("FABRICLINK_DEFAULT_SERVER") {
-    Some(s) => s,
-    None => "https://api.example.com",
+    Some(s) if !s.is_empty() => s,
+    _ => "https://api.example.com",
 };
 
 /// Node list refresh interval.
