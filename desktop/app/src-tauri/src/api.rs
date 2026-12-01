@@ -107,6 +107,16 @@ pub async fn fetch_profiles(http: &reqwest::Client, base: &str, enterprise: &str
     Err(err)
 }
 
+/// Fetches from `base`; when it cannot be reached at all (network error) and
+/// a pre-migration address is known, tries that one instead.
+pub async fn fetch_with_fallback(http: &reqwest::Client, base: &str, previous: Option<&str>, enterprise: &str) -> Result<Profiles> {
+    let res = fetch_profiles(http, base, enterprise).await;
+    match (&res, previous) {
+        (Err(e), Some(prev)) if e.code.starts_with("network_") => fetch_profiles(http, prev, enterprise).await,
+        _ => res,
+    }
+}
+
 fn transport_error(e: reqwest::Error) -> AppError {
     // Walk the source chain: certificate problems surface from rustls.
     let mut chain = format!("{e}");
@@ -210,6 +220,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn falls_back_to_previous_address_only_when_unreachable() {
+        let (base, cert) = https_server(OK).await;
+        let http = trusting(&cert);
+        let p = fetch_with_fallback(&http, "https://127.0.0.1:1", Some(&base), "Acme0001").await.unwrap();
+        assert_eq!(p.nodes.len(), 1);
+        // An answer from the new address (even an error) is final.
+        let (nf, cert2) = https_server(
+            "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\
+             {\"error\":{\"code\":\"enterprise_not_found\",\"message\":\"x\"}}",
+        )
+        .await;
+        let http = client(Some(reqwest::Certificate::from_der(&cert2).unwrap()));
+        let err = fetch_with_fallback(&http, &nf, Some("https://127.0.0.1:1"), "Acme0001").await.unwrap_err();
+        assert_eq!(err.code, "enterprise_not_found");
+    }
+
+    #[tokio::test]
     async fn insecure_and_unreachable_servers() {
         assert_eq!(normalize_base("http://example.com").unwrap_err().code, "invalid_server");
         assert_eq!(normalize_base("https://example.com/").unwrap(), "https://example.com");
@@ -218,16 +245,28 @@ mod tests {
     }
 
     /// Real request against a server given in FABRICLINK_TEST_SERVER (and
-    /// FABRICLINK_TEST_ENTERPRISE); skipped otherwise.
+    /// FABRICLINK_TEST_ENTERPRISE); skipped otherwise. Optional:
+    /// FABRICLINK_TEST_CA (PEM file of a test CA to trust) and
+    /// FABRICLINK_TEST_MIGRATION (expected migration base_url).
     #[tokio::test]
     async fn live_server() {
         let (Ok(base), Ok(ent)) = (std::env::var("FABRICLINK_TEST_SERVER"), std::env::var("FABRICLINK_TEST_ENTERPRISE"))
         else {
             return;
         };
-        let p = fetch_profiles(&client(None), &base, &ent).await.unwrap();
+        let http = client(
+            std::env::var("FABRICLINK_TEST_CA")
+                .ok()
+                .map(|p| reqwest::Certificate::from_pem(&std::fs::read(p).unwrap()).unwrap()),
+        );
+        let p = fetch_profiles(&http, &base, &ent).await.unwrap();
         assert!(!p.nodes.is_empty());
-        let err = fetch_profiles(&client(None), &base, "FabricLinkNoSuchEnterprise0000").await.unwrap_err();
+        assert!(p.nodes.iter().all(|n| n.config.contains("client") && n.id.len() == 36));
+        match std::env::var("FABRICLINK_TEST_MIGRATION") {
+            Ok(want) => assert_eq!(p.migration.map(|m| m.base_url).as_deref(), Some(want.as_str())),
+            Err(_) => assert!(p.migration.is_none()),
+        }
+        let err = fetch_profiles(&http, &base, "FabricLinkNoSuchEnterprise0000").await.unwrap_err();
         assert_eq!(err.code, "enterprise_not_found");
     }
 }

@@ -115,12 +115,7 @@ impl App {
             };
             (ent, Self::server_of(s), s.previous_server.clone())
         };
-        let mut res = api::fetch_profiles(&self.http, &server, &ent).await;
-        if let (Err(e), Some(prev)) = (&res, &previous) {
-            if e.code.starts_with("network_") {
-                res = api::fetch_profiles(&self.http, prev, &ent).await;
-            }
-        }
+        let res = api::fetch_with_fallback(&self.http, &server, previous.as_deref(), &ent).await;
         let mut st = self.store.lock().await;
         match res {
             Ok(p) => {
