@@ -1,0 +1,4 @@
+# Official OpenVPN for Windows bundled by the installer (decision D10).
+# Verified against the OpenVPN security key F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7.
+OPENVPN_MSI_URL=https://swupdate.openvpn.net/community/releases/OpenVPN-2.7.9-I002-amd64.msi
+OPENVPN_MSI_SHA256=d050efadc6cabc4e304eb810dd7fedfc54b859d34730ab9cdcb22d61eb86ab7a
