@@ -1,0 +1,201 @@
+# Windows installer: build (signed) and an end-to-end test on a clean runner.
+# Manual (the test connects to the shared test node); while the installer is
+# being developed on m2 it also runs on pushes that touch installer files,
+# because workflow_dispatch needs the workflow on the default branch.
+name: windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [m2]
+    paths:
+      - .github/workflows/windows.yml
+      - desktop/app/src-tauri/windows/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/service/go.mod
+          cache-dependency-path: desktop/service/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app/src-tauri
+
+      - name: Fetch the official OpenVPN MSI (pinned hash)
+        run: |
+          Get-Content desktop/app/src-tauri/windows/openvpn.env | Where-Object { $_ -match '^[A-Z_]+=' } |
+            ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }
+          New-Item -ItemType Directory -Force desktop/app/redist/windows | Out-Null
+          Invoke-WebRequest $env:OPENVPN_MSI_URL -OutFile desktop/app/redist/windows/OpenVPN.msi
+          $h = (Get-FileHash desktop/app/redist/windows/OpenVPN.msi -Algorithm SHA256).Hash
+          if ($h -ne $env:OPENVPN_MSI_SHA256) { throw "OpenVPN MSI hash mismatch: $h" }
+
+      - name: Signing certificate
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP sign.pfx
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          "FL_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          "FL_SIGN_PFX_PASSWORD=$env:PFX_PASSWORD" >> $env:GITHUB_ENV
+
+      - name: Build and sign the service
+        working-directory: desktop/service
+        run: |
+          $ver = (Get-Content ../app/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          go build -trimpath -ldflags "-s -w -X fabriclink/desktop/service/internal/service.Version=$ver" -o bin/windows/ ./cmd/fabriclink-service ./cmd/flctl
+          foreach ($f in 'bin/windows/fabriclink-service.exe', 'bin/windows/flctl.exe') {
+            ../app/src-tauri/windows/sign.ps1 $f
+          }
+
+      - name: Build the installer
+        working-directory: desktop/app
+        run: |
+          npm ci
+          npx tauri build --config src-tauri/windows/bundle.conf.json
+          Get-ChildItem src-tauri/target/release/bundle/nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabriclink-windows
+          path: desktop/app/src-tauri/target/release/bundle/nsis/*.exe
+          retention-days: 14
+
+  e2e:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      INSTDIR: C:\Program Files\FabricLink
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: desktop/app/src-tauri/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: fabriclink-windows
+          path: dist
+
+      - name: Trust the signing certificate (as group policy would)
+        run: |
+          $crt = 'desktop/app/src-tauri/windows/fabriclink-signing.crt'
+          Import-Certificate -FilePath $crt -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $crt -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          $setup = Get-ChildItem dist/*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $setup.FullName
+          "installer: $($setup.Name) signature $($sig.Status) by $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "installer signature: $($sig.Status)" }
+          "SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
+
+      - name: Install silently
+        run: |
+          $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          "installer exit: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "install failed" }
+          Get-ChildItem $env:INSTDIR -Recurse | Select-Object -ExpandProperty FullName
+          $svc = Get-Service fabriclink-service
+          "service: $($svc.Status) $($svc.StartType)"
+          if ($svc.Status -ne 'Running' -or $svc.StartType -ne 'Automatic') { throw "service not running/automatic" }
+          $app = Get-ChildItem $env:INSTDIR -Filter *.exe | Where-Object Name -notin 'fabriclink-service.exe', 'flctl.exe', 'uninstall.exe' | Select-Object -First 1
+          "APP=$($app.FullName)" >> $env:GITHUB_ENV
+          foreach ($f in 'fabriclink-service.exe', 'flctl.exe', $app.Name) {
+            $s = Get-AuthenticodeSignature (Join-Path $env:INSTDIR $f)
+            "$f signature: $($s.Status)"
+            if ($s.Status -ne 'Valid') { throw "$f not signed" }
+          }
+          $ovpn = (Get-ItemProperty 'HKLM:\SOFTWARE\OpenVPN').exe_path
+          & $ovpn --version | Select-Object -First 1
+          $drivers = pnputil /enum-drivers | Out-String
+          if ($drivers -notmatch 'ovpn-dco') { throw "ovpn-dco driver missing" }
+          if ($drivers -notmatch 'tap0901') { throw "TAP driver missing" }
+          if (Get-Service OpenVPNService -ErrorAction SilentlyContinue) { throw "OpenVPNService should not be installed" }
+          if (Get-Process openvpn-gui -ErrorAction SilentlyContinue) { throw "OpenVPN GUI should not be installed" }
+
+      - name: Write test profile and credentials
+        env:
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP fl; New-Item -ItemType Directory -Force $d | Out-Null
+          foreach ($l in ($env:PROFILE -split "`n")) { if ($l -match '^\s*remote\s+(\S+)') { "::add-mask::$($Matches[1])" } }
+          # Keep the runner's own connection out of the tunnel; route one test address through it.
+          $suffix = "pull-filter ignore `"redirect-gateway`"`npull-filter ignore `"block-outside-dns`"`nroute 1.1.1.1 255.255.255.255`n"
+          [IO.File]::WriteAllText("$d\profile.ovpn", $env:PROFILE + "`n" + $suffix)
+          [IO.File]::WriteAllText("$d\creds.txt", "$env:VPN_USER`n$env:VPN_PASSWORD`n")
+
+      - name: Connect through the installed service
+        run: |
+          $fl = Join-Path $env:INSTDIR flctl.exe
+          $d = Join-Path $env:RUNNER_TEMP fl
+          & $fl connect "$d\profile.ovpn" "$d\creds.txt" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "connect failed ($LASTEXITCODE)" }
+          & $fl wait connected 120 | Out-Null
+          if ($LASTEXITCODE -ne 0) { & $fl logs | Select-Object -Last 40; throw "not connected ($LASTEXITCODE)" }
+          $st = & $fl status | ConvertFrom-Json
+          "state=$($st.state) driver=$($st.driver) interface=$($st.interface)"
+          $route = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1
+          "route to 1.1.1.1 via interface $($route.InterfaceAlias)"
+          if ($route.InterfaceAlias -notmatch 'OpenVPN') { throw "1.1.1.1 is not routed through the tunnel" }
+          if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) { throw "no TCP 443 through the tunnel" }
+          Start-Sleep 3
+          $st = & $fl status | ConvertFrom-Json
+          "rx_bytes=$($st.rx_bytes) tx_bytes=$($st.tx_bytes)"
+          if ($st.rx_bytes -le 0) { throw "no traffic counted" }
+          (& $fl logs) -match 'DCO|without DCO|TAP' | Select-Object -First 6
+          & $fl disconnect | Out-Null
+          & $fl wait idle 60 | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "did not disconnect" }
+          $route = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1
+          if ($route.InterfaceAlias -match 'OpenVPN') { throw "tunnel route left behind" }
+          if (Get-Process openvpn -ErrorAction SilentlyContinue) { throw "openvpn still running" }
+
+      - name: The app starts
+        run: |
+          $p = Start-Process $env:APP -PassThru
+          Start-Sleep 10
+          if ($p.HasExited) { throw "app exited with $($p.ExitCode)" }
+          "app running (pid $($p.Id))"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Uninstall silently
+        run: |
+          Start-Process (Join-Path $env:INSTDIR uninstall.exe) -ArgumentList '/S' -Wait | Out-Null
+          # The NSIS uninstaller re-launches itself from a temp copy; wait for it.
+          for ($i = 0; $i -lt 90 -and (Test-Path $env:APP); $i++) { Start-Sleep 2 }
+          Start-Sleep 5
+          if (Get-Service fabriclink-service -ErrorAction SilentlyContinue) { throw "service left behind" }
+          if (Test-Path (Join-Path $env:INSTDIR 'fabriclink-service.exe')) { throw "files left behind" }
+          if (Test-Path 'HKLM:\SOFTWARE\OpenVPN') { throw "OpenVPN left behind" }
+          if (Test-Path "$env:ProgramData\FabricLink") { throw "ProgramData\FabricLink left behind" }
+          $drivers = pnputil /enum-drivers | Out-String
+          "ovpn-dco driver present: $($drivers -match 'ovpn-dco'); TAP driver present: $($drivers -match 'tap0901')"
+          if ($drivers -match 'ovpn-dco' -or $drivers -match 'tap0901') { throw "drivers left behind" }
+          "uninstalled cleanly"
+
+      - name: Service log (masked)
+        if: failure()
+        run: |
+          $log = "$env:ProgramData\FabricLink\logs\service.log"
+          if (Test-Path $log) { Get-Content $log -Tail 60 | ForEach-Object { $_ -replace '\d+\.\d+\.\d+\.\d+', 'x.x.x.x' -replace 'CN=[^ ,]+', 'CN=***' } }

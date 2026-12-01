@@ -3,6 +3,7 @@
 // named pipe (Windows) or Unix socket (macOS, Linux).
 //
 //	fabriclink-service serve    run in the foreground (launchd, tests)
+//	fabriclink-service install | uninstall | stop    (Windows; used by the installer)
 //
 // On Windows the binary detects the service control manager and runs as the
 // "fabriclink-service" service.
@@ -27,11 +28,18 @@ func main() {
 		fmt.Println(service.Version)
 		return
 	}
+	if handled, err := adminCommand(os.Args); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if runAsPlatformService(run) {
 		return
 	}
 	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: fabriclink-service serve | version")
+		fmt.Fprintln(os.Stderr, "usage: fabriclink-service serve | version | install | uninstall | stop")
 		os.Exit(2)
 	}
 	stop := make(chan struct{})

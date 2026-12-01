@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "../../service/bin/windows/fabriclink-service.exe": "fabriclink-service.exe",
+      "../../service/bin/windows/flctl.exe": "flctl.exe",
+      "../redist/windows/OpenVPN.msi": "redist/OpenVPN.msi"
+    },
+    "windows": {
+      "signCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/sign.ps1 \"%1\"",
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "windows/hooks.nsh",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}
