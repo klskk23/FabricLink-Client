@@ -41,7 +41,7 @@ jobs:
       - name: Fetch the official OpenVPN MSI (pinned hash)
         run: |
           Get-Content desktop/app/src-tauri/windows/openvpn.pin | Where-Object { $_ -match '^[A-Z_]+=' } |
-            ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }
+            ForEach-Object { $k, $v = $_ -split "=", 2; Set-Item "env:$k" $v.Trim() }
           New-Item -ItemType Directory -Force desktop/app/redist/windows | Out-Null
           Invoke-WebRequest $env:OPENVPN_MSI_URL -OutFile desktop/app/redist/windows/OpenVPN.msi
           $h = (Get-FileHash desktop/app/redist/windows/OpenVPN.msi -Algorithm SHA256).Hash
