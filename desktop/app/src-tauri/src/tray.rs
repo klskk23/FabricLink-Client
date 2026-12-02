@@ -2,11 +2,14 @@
 //! Labels follow the system language (the UI does the same).
 
 use serde_json::Value;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
 const TRAY_ID: &str = "main";
+/// The glyph alone, black on transparent (branding/render.mjs): 44 px, drawn at 22 pt.
+const MACOS_TEMPLATE: &[u8] = include_bytes!("../icons/tray-template.png");
 
 struct Items {
     status: MenuItem<Wry>,
@@ -47,8 +50,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&status, &sep, &connect, &disconnect, &sep2, &show, &quit])?;
     app.manage(Items { status, connect, disconnect });
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(app.default_window_icon().cloned().expect("app icon"))
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    // macOS: a template image the system recolours for the menu bar; elsewhere the app icon.
+    let tray = if cfg!(target_os = "macos") {
+        tray.icon_templated(Image::from_bytes(MACOS_TEMPLATE)?)
+    } else {
+        tray.icon(app.default_window_icon().cloned().expect("app icon"))
+    };
+    tray
         .tooltip("FabricLink")
         .menu(&menu)
         .show_menu_on_left_click(false)

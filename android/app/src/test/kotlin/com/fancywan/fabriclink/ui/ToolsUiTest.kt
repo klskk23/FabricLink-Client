@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -262,7 +263,7 @@ class ToolsUiTest {
     @Test fun logsFollowSearchAndCopy() {
         repeat(300) { logs.add("line $it") }
         show("logs")
-        compose.onNodeWithText("Connection log").assertIsDisplayed()
+        compose.onNodeWithTag("page-header").assertIsDisplayed().assert(hasContentDescription("Connection log"))
         compose.onNodeWithText("line 299").assertIsDisplayed()
         compose.onNodeWithTag("log-count").assert(hasText("Showing 300 of 300 lines · Following latest"))
         compose.onNodeWithTag("log-jump").assertDoesNotExist()
@@ -341,7 +342,7 @@ class ToolsUiTest {
         compose.onNodeWithText("反查主机名").assertExists()
 
         compose.onNodeWithTag("tab-logs").performClick()
-        compose.onNodeWithText("连接日志").assertIsDisplayed()
+        compose.onNodeWithTag("page-header").assertIsDisplayed().assert(hasContentDescription("连接日志"))
         compose.onNodeWithText("暂无连接日志").assertIsDisplayed()
         compose.onNodeWithText("复制全部").assertIsDisplayed()
         compose.onNodeWithTag("log-count").assert(hasText("显示 0 / 0 行 · 跟随最新"))

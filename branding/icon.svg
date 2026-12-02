@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" rx="230.4" fill="#1F4E79"/>
+  <!-- glyph.svg's 100-unit box at 200/240 of the tile, centred -->
+  <g transform="translate(85.333 85.333) scale(8.53333)">
+    <path d="M18 38H53M71 38H82M18 62H29M47 62H82M38 18V29M38 47V82M62 18V53M62 71V82" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="butt"/>
+  </g>
+</svg>

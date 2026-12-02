@@ -6,7 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -122,6 +124,14 @@ class AppUiTest {
         compose.waitForIdle()
         assertEquals(1, tunnel.disconnects)
         primary("Connect")
+    }
+
+    @Test fun everyPageShowsTheBrandHeaderNamedAfterThePage() {
+        show(signedIn = true)
+        for ((tab, title) in listOf("connection" to "Connection", "diagnostics" to "Diagnostics", "logs" to "Connection log", "settings" to "Settings")) {
+            compose.onNodeWithTag("tab-$tab").performClick()
+            compose.onNodeWithTag("page-header").assertIsDisplayed().assert(hasContentDescription(title)).assert(isHeading())
+        }
     }
 
     @Test fun deniedVpnConsentIsShownAndNothingConnects() {

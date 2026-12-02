@@ -42,8 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,11 +107,7 @@ fun LogsScreen(logs: LogBuffer, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.logv_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f).padding(vertical = 4.dp).semantics { heading() },
-            )
+            BrandHeader(R.string.logv_title, Modifier.weight(1f))
             FilledTonalButton(
                 onClick = { if (copyToClipboard(context, context.getString(R.string.logv_title), logText(entries))) copied++ },
                 enabled = entries.isNotEmpty(),
