@@ -74,6 +74,7 @@ fakeserver /tmp/reports.jsonl >/tmp/fakeserver.log 2>&1 &
 sleep 0.5
 FLCTL_TELEMETRY='{"server":"http://127.0.0.1:18080","enterprise":"IT0001"}' as alice flctl connect /work/profile.ovpn /work/creds.txt >/dev/null
 check "connects with usage reporting" wait_state connected 60
+rx0=$(as alice flctl status | jq '.rx_bytes')
 ping -c 40 -i 0.2 -s 1400 -q 1.1.1.1 >/dev/null 2>&1
 # Let a minute boundary pass so at least one full minute is closed.
 sleep $(( 62 - $(date +%S | sed 's/^0//') ))
@@ -89,9 +90,12 @@ check "usage: node and tunnel IP in up" test "$(jq -rs '[.[].events[]? | select(
 sum=$(jq -s '[.[].samples[]?.m[][0]] | add // 0' /tmp/reports.jsonl)
 minutes=$(jq -s '[.[].samples[]?.m[]] | length' /tmp/reports.jsonl)
 check "usage: at least two minutes reported ($minutes)" test "$minutes" -ge 2
-echo "usage: tunnel counted $rx bytes received, reports carry $sum"
+# Reports start at the first sample after connecting, so compare with the
+# counter's growth since then (the handshake before it is not reported).
+grown=$(( rx - rx0 ))
+echo "usage: tunnel counted $grown bytes received since connecting, reports carry $sum"
 check "usage: at least 64 KiB reported" test "$sum" -ge 65536
-check "usage: reported download matches the tunnel counter (within 8 KiB)" test $(( rx - sum <= 8192 && sum - rx <= 8192 )) = 1
+check "usage: reported download matches the tunnel counter (within 8 KiB)" test $(( grown - sum <= 8192 && sum - grown <= 8192 )) = 1
 
 echo "passed $pass, failed $fail"
 if [ "$fail" != 0 ]; then
