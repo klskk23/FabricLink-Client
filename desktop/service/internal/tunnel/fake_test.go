@@ -113,9 +113,12 @@ func fakeOpenVPN() int {
 		}
 	}()
 	var user string
+	holdOn, restarted := true, false
 	for cmd := range lines {
 		w("SUCCESS: " + strings.Fields(cmd)[0])
 		switch {
+		case cmd == "hold off":
+			holdOn = false
 		case cmd == "hold release":
 			w(">STATE:1,WAIT,,,,,,")
 			w(">PASSWORD:Need 'Auth' username/password")
@@ -137,6 +140,21 @@ func fakeOpenVPN() int {
 			fmt.Println("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,route-gateway 10.8.0.1,ifconfig 10.8.0.6 255.255.255.0'")
 			fmt.Println("TUN/TAP device tun9 opened")
 			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
+			if scenario == "restart-once" && !restarted {
+				// A soft restart (ping-restart) inside the same process.
+				restarted = true
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					fmt.Println("[server] Inactivity timeout (--ping-restart), restarting")
+					w(">STATE:3,RECONNECTING,ping-restart,,,,,")
+					if holdOn {
+						w(">HOLD:Waiting for hold release:5")
+					} else {
+						w(">STATE:4,WAIT,,,,,,")
+						w(">PASSWORD:Need 'Auth' username/password")
+					}
+				}()
+			}
 			if scenario == "crash-once" && n == 1 {
 				time.Sleep(200 * time.Millisecond)
 				fmt.Println("fake: crashing")

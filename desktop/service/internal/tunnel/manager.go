@@ -79,10 +79,10 @@ type Config struct {
 	StopTimeout time.Duration
 	// Hooks, when set, follow every OpenVPN launch (macOS DNS ownership).
 	Hooks LaunchHooks
-	// BeforeReconnect, when set, runs once after a connected tunnel is lost,
-	// before reconnecting; an error ends the session instead (another device
-	// of the same account took over a one-client node). It should return
-	// within about ten seconds.
+	// BeforeReconnect, when set, runs when a connected tunnel is lost, before
+	// OpenVPN reconnects (held at its restart, or before relaunching it); an
+	// error ends the session instead (another device of the same account
+	// took over a one-client node). It should return within about ten seconds.
 	BeforeReconnect func(owner Owner, node Node, lost time.Time) *ipc.Error
 }
 
@@ -300,6 +300,8 @@ func (m *Manager) run(s *session) {
 		}
 		switch {
 		case s.stopped():
+		case o.takenOver != nil:
+			final = o.takenOver
 		case o.authFailed:
 			final = ipc.Errorf("auth_failed", "the server rejected the username or password")
 		case o.unsupportedAuth != "":
@@ -318,7 +320,7 @@ func (m *Manager) run(s *session) {
 			continue
 		default:
 			attempt++
-			if attempt == 1 && o.connected && m.cfg.BeforeReconnect != nil {
+			if attempt == 1 && o.connected && !o.checked && m.cfg.BeforeReconnect != nil {
 				m.update(s, func(st *Status) {
 					st.State, st.Attempt = Reconnecting, attempt
 					st.Error = ipc.Errorf("connection_lost", "connection lost")

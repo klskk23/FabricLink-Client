@@ -109,12 +109,26 @@ check "usage: registered twice with the same 64-digit fingerprint" test "$(jq -r
 tgt='{"telemetry":{"server":"http://127.0.0.1:18080","enterprise":"IT0001","username":"x"},"node":"flctl"}'
 check "usage.conflicts answers" test "$(as alice flctl call usage.conflicts "$tgt" | jq '.devices|length')" = 0
 
+# A soft restart (SIGUSR1, like ping-restart) with nobody else: held for the
+# check, then reconnected in the same process.
+pid=$(pgrep -x openvpn)
+pkill -USR1 -x openvpn
+sleep 2
+check "soft restart: reconnects" wait_state connected 60
+check "soft restart: same OpenVPN process" test "$(pgrep -x openvpn)" = "$pid"
+
 # Another device of the account takes the node over: no reconnect, a reason.
 touch /tmp/reports.jsonl.takeover
+pkill -USR1 -x openvpn
+out=$(as alice flctl wait failed 40 | mask)
+check "take-over (soft restart): stops with in_use_elsewhere" test "$(jq -r '.error.code + " " + .error.details.device' <<<"$out")" = "in_use_elsewhere OTHER-PC"
+check "take-over (soft restart): OpenVPN stopped" bash -c "! pgrep -x openvpn"
+FLCTL_TELEMETRY='{"server":"http://127.0.0.1:18080","enterprise":"IT0001"}' as alice flctl connect /work/profile.ovpn /work/creds.txt >/dev/null
+check "connects again (the check is not before connecting here)" wait_state connected 60
 pkill -9 -x openvpn
 out=$(as alice flctl wait failed 40 | mask)
-check "take-over: stops with in_use_elsewhere" test "$(jq -r '.error.code + " " + .error.details.device' <<<"$out")" = "in_use_elsewhere OTHER-PC"
-check "take-over: no OpenVPN restarted" bash -c "! pgrep -x openvpn"
+check "take-over (OpenVPN exit): stops with in_use_elsewhere" test "$(jq -r '.error.code' <<<"$out")" = "in_use_elsewhere"
+check "take-over (OpenVPN exit): no OpenVPN restarted" bash -c "! pgrep -x openvpn"
 rm -f /tmp/reports.jsonl.takeover
 
 echo "passed $pass, failed $fail"

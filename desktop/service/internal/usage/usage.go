@@ -355,13 +355,13 @@ func (r *Reporter) Conflicts(ctx context.Context, owner string, t *Target, node 
 }
 
 // KickPolls are when (after losing the tunnel) the server is asked whether
-// another device took over: that device reports connecting ~3 s after it is
-// up.
-var KickPolls = []time.Duration{3 * time.Second, 6 * time.Second, 9 * time.Second}
+// another device took over. OpenVPN waits meanwhile, so the polls are short:
+// a device that just connected reports so ~3 s after it is up.
+var KickPolls = []time.Duration{0, 3 * time.Second, 6 * time.Second}
 
 // TookOver reports the device that connected to node as the same account
 // around the time the tunnel was lost (nodes allow one client per account),
-// or nil. It polls for up to ~9 s and is meant for tunnel.Config.BeforeReconnect.
+// or nil. It polls for up to ~6 s and is meant for tunnel.Config.BeforeReconnect.
 func (r *Reporter) TookOver(owner, node string, lost time.Time) *Conflict {
 	r.mu.Lock()
 	t := r.target

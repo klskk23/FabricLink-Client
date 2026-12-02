@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fabriclink/desktop/service/internal/ipc"
 )
 
 var errOpenVPNMissing = errors.New("OpenVPN is not installed")
@@ -36,6 +38,11 @@ type outcome struct {
 	optionsError    string
 	startErr        error
 	exitErr         error
+	// takenOver ends the session: another device of the account took the
+	// node while OpenVPN was restarting (Config.BeforeReconnect).
+	takenOver *ipc.Error
+	// checked: BeforeReconnect already ran during this launch.
+	checked bool
 }
 
 // launch runs one OpenVPN process until it exits or the session is stopped.
@@ -181,11 +188,39 @@ func (m *Manager) launch(s *session) (o outcome) {
 			at     time.Time
 			rx, tx uint64
 		}
+		held := false // the start-up hold was released
 		go mg.read(func(ev mgmtEvent) {
 			switch ev.Kind {
 			case "hold":
+				// The hold flag stays on, so OpenVPN also waits here before
+				// each restart: a restart after being connected first asks
+				// whether another device of the account took the node, without
+				// kicking it back meanwhile.
+				mu.Lock()
+				first, wasUp := !held, o.connected
+				held = true
+				if wasUp && m.cfg.BeforeReconnect != nil {
+					o.checked = true
+				}
+				mu.Unlock()
 				go func() {
-					if err := mg.run("state on", "bytecount 1", "hold off", "hold release"); err != nil {
+					if first {
+						if err := mg.run("state on", "bytecount 1", "hold release"); err != nil {
+							m.logf("%v", err)
+						}
+						return
+					}
+					if wasUp && m.cfg.BeforeReconnect != nil {
+						if e := m.cfg.BeforeReconnect(s.owner, s.node, time.Now()); e != nil {
+							mu.Lock()
+							o.takenOver = e
+							mu.Unlock()
+							m.logf("%s", e.Message)
+							stopLocal()
+							return
+						}
+					}
+					if err := mg.run("hold release"); err != nil {
 						m.logf("%v", err)
 					}
 				}()

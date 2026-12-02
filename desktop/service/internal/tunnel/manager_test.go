@@ -441,3 +441,57 @@ func TestBeforeReconnectNilReconnects(t *testing.T) {
 	connect(t, m, fakePass)
 	waitState(t, m, Connected, func(st Status) bool { return len(launches(t, dir)) == 2 })
 }
+
+func TestSoftRestartHoldsForTheTakeOverCheck(t *testing.T) {
+	for _, taken := range []bool{true, false} {
+		t.Run(fmt.Sprint("taken=", taken), func(t *testing.T) {
+			m, dir := newTestManager(t, "restart-once")
+			calls := make(chan struct{}, 4)
+			m.cfg.BeforeReconnect = func(Owner, Node, time.Time) *ipc.Error {
+				calls <- struct{}{}
+				if taken {
+					return &ipc.Error{Code: "in_use_elsewhere", Message: "taken over"}
+				}
+				return nil
+			}
+			connect(t, m, fakePass)
+			if taken {
+				st := waitState(t, m, Failed, nil)
+				if st.Error == nil || st.Error.Code != "in_use_elsewhere" {
+					t.Fatalf("status: %+v", st)
+				}
+			} else {
+				waitState(t, m, Connected, func(Status) bool { return len(calls) == 1 })
+				time.Sleep(300 * time.Millisecond)
+				if st := m.Status(); st.State != Connected {
+					t.Fatalf("after the restart: %+v", st)
+				}
+			}
+			if n := len(launches(t, dir)); n != 1 {
+				t.Fatalf("launches: %d", n)
+			}
+			if len(calls) != 1 {
+				t.Fatalf("checks: %d", len(calls))
+			}
+		})
+	}
+}
+
+func TestSoftRestartWithoutHookReleasesAtOnce(t *testing.T) {
+	m, _ := newTestManager(t, "restart-once")
+	notify, stop := m.Notify()
+	defer stop()
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	sawReconnecting := false
+	deadline := time.After(5 * time.Second)
+	for !sawReconnecting {
+		select {
+		case <-notify:
+			sawReconnecting = m.Status().State == Reconnecting
+		case <-deadline:
+			t.Fatal("no soft restart")
+		}
+	}
+	waitState(t, m, Connected, nil)
+}
