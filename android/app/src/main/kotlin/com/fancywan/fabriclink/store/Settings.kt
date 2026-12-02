@@ -28,6 +28,8 @@ data class Settings(
     val nodes: List<CachedNode> = emptyList(),
     /** Unix seconds of the last successful refresh. */
     val lastRefresh: Long? = null,
+    /** The enterprise asks for usage reports (from the last refresh). */
+    val telemetry: Boolean = false,
 ) {
     val onboarded: Boolean get() = enterprise != null && username != null
 
@@ -40,7 +42,7 @@ data class Settings(
     fun applyProfiles(p: Profiles, now: Long): Settings {
         val fresh = p.nodes.map { CachedNode(it.id, it.name, it.type, it.config, it.updatedAt) }
         val selected = selectedNode?.takeIf { sel -> fresh.any { it.id == sel } } ?: fresh.firstOrNull()?.id
-        return copy(nodes = fresh, selectedNode = selected, lastRefresh = now)
+        return copy(nodes = fresh, selectedNode = selected, lastRefresh = now, telemetry = p.telemetry)
     }
 
     /** Follows a migration directive: later requests go to the new address. */
@@ -54,6 +56,7 @@ data class Settings(
         put("username", username)
         put("selected_node", selectedNode)
         put("last_refresh", lastRefresh)
+        put("telemetry", telemetry)
         put("nodes", JSONArray().apply {
             nodes.forEach {
                 put(JSONObject().put("id", it.id).put("name", it.name).put("type", it.type)
@@ -73,6 +76,7 @@ data class Settings(
                 username = str("username"),
                 selectedNode = str("selected_node"),
                 lastRefresh = if (o.isNull("last_refresh")) null else o.optLong("last_refresh"),
+                telemetry = o.optBoolean("telemetry", false),
                 nodes = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
                     CachedNode(it.getString("id"), it.getString("name"), it.optString("type", "openvpn"),
                         it.getString("config"), it.optString("updated_at"), it.optBoolean("offline"))

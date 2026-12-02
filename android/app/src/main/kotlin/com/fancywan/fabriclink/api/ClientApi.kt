@@ -18,7 +18,13 @@ class AppError(val code: String, override val message: String, val retryAfterSec
 
 data class Node(val id: String, val name: String, val type: String, val config: String, val updatedAt: String)
 
-data class Profiles(val enterprise: String, val nodes: List<Node>, val migrationBaseUrl: String?)
+data class Profiles(
+    val enterprise: String,
+    val nodes: List<Node>,
+    val migrationBaseUrl: String?,
+    /** Whether this enterprise asks clients to report usage. */
+    val telemetry: Boolean = false,
+)
 
 /** What the app needs from the client API (an interface so tests can replace it). */
 interface ProfilesApi {
@@ -97,7 +103,7 @@ class ClientApi(private val socketFactory: SSLSocketFactory? = null) : ProfilesA
             val migration = o.optJSONObject("migration")?.optString("base_url")?.takeIf {
                 runCatching { normalizeBase(it) }.isSuccess
             }
-            Profiles(o.getString("enterprise"), nodes, migration)
+            Profiles(o.getString("enterprise"), nodes, migration, o.optBoolean("telemetry", false))
         } catch (e: JSONException) {
             throw AppError("invalid_response", "unexpected response: ${e.message}")
         }

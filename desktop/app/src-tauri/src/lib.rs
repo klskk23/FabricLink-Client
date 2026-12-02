@@ -154,12 +154,12 @@ impl App {
             if node.offline {
                 return Err(AppError::new("node_offline", "this node has been removed by the administrator"));
             }
+            // Usage reports go to the address the app itself uses.
+            let telemetry = s.telemetry.then(|| json!({"server": Self::server_of(s), "enterprise": ent, "username": user}));
             if s.selected_node.as_deref() != Some(&id) {
                 s.selected_node = Some(id);
                 let _ = st.save();
             }
-            // Usage reports go to the address the app itself uses.
-            let telemetry = s.telemetry.then(|| json!({"server": Self::server_of(s), "enterprise": ent, "username": user}));
             (node, ent, user, telemetry)
         };
         let password = keychain::load(&ent, &user)?;

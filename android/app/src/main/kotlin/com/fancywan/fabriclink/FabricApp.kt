@@ -14,11 +14,15 @@ import com.fancywan.fabriclink.tunnel.SavedConnection
 import com.fancywan.fabriclink.update.AndroidInstaller
 import com.fancywan.fabriclink.update.UpdateManifest
 import com.fancywan.fabriclink.update.Updater
+import com.fancywan.fabriclink.usage.UrlUsageHttp
+import com.fancywan.fabriclink.usage.UsageReporter
 import com.fancywan.fabriclink.vpn.VpnController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Creates the app state once per process and starts the node refresh. Also runs
@@ -36,6 +40,7 @@ class FabricApp : Application() {
         repository = createRepository(this)
         VpnController.saved = SavedConnection { repository.savedRequest() }
         repository.startAutoRefresh()
+        startUsageReporter(this)
         updater = createUpdater(this)
         if (updater.enabled) updater.cleanUp()
     }
@@ -57,6 +62,42 @@ class FabricApp : Application() {
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 io = Dispatchers.IO,
             )
+        }
+
+        /**
+         * Usage reports for enterprises that ask for them, sampled every second
+         * on a background thread for as long as the process lives (it hosts the
+         * VPN service, so reporting continues with the UI closed).
+         */
+        fun startUsageReporter(context: Context) {
+            val app = context.applicationContext
+            val settings = SettingsStore(File(app.filesDir, "settings.json"))
+            val reporter = UsageReporter(
+                status = { VpnController.status.value },
+                target = {
+                    val s = settings.load()
+                    if (s.telemetry && s.enterprise != null && s.username != null) {
+                        UsageReporter.Target(s.server ?: BuildConfig.DEFAULT_SERVER, s.enterprise, s.username)
+                    } else null
+                },
+                http = UrlUsageHttp("FabricLink/${BuildConfig.VERSION_NAME} (android)"),
+                device = UsageReporter.Device(deviceName(), "android", Build.VERSION.RELEASE ?: "", BuildConfig.VERSION_NAME),
+                credFile = File(app.filesDir, "usage-device.json"),
+                log = { Log.i("FabricLink", it) },
+                allowHttp = BuildConfig.DEBUG,
+            )
+            Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fabriclink-usage").apply { isDaemon = true } }
+                .scheduleWithFixedDelay({
+                    runCatching { if (reporter.step()) reporter.upload() }
+                        .onFailure { Log.w("FabricLink", "usage: ${it.message}") }
+                }, 1, 1, TimeUnit.SECONDS)
+        }
+
+        /** "Google Pixel 8" style name; the model alone when it already names the maker. */
+        private fun deviceName(): String {
+            val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+            val model = Build.MODEL.orEmpty()
+            return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model".trim()
         }
 
         /** Self-update with the address and key built in (off when either is missing). */
