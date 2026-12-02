@@ -71,18 +71,27 @@ func main() {
 func run(stop <-chan struct{}) error {
 	hooks, stopDNS := startDNS()
 	defer stopDNS() // runs after m.Shutdown below
+	rep := &usage.Reporter{
+		Now:    time.Now,
+		HTTP:   &http.Client{Timeout: 30 * time.Second},
+		Device: usage.Device{Name: usage.Hostname(), Platform: usage.Platform, OSVersion: usage.OSVersion(), ClientVersion: service.Version, SystemID: usage.SystemID()},
+		Dir:    usage.StateDir(),
+	}
 	m := tunnel.NewManager(tunnel.Config{
 		OpenVPN: os.Getenv("FABRICLINK_OPENVPN"),
 		Log:     logbuf.New(2000, func(e logbuf.Entry) { log.Print(e.Line) }),
 		Hooks:   hooks,
+		// Nodes allow one client per account: when another device of the
+		// same account took the node over, stop instead of kicking it back.
+		BeforeReconnect: func(o tunnel.Owner, n tunnel.Node, lost time.Time) *ipc.Error {
+			if c := rep.TookOver(o.ID, n.ID, lost); c != nil {
+				return &ipc.Error{Code: "in_use_elsewhere", Message: "the account connected to this node from another device",
+					Details: map[string]string{"device": c.Name, "platform": c.Platform}}
+			}
+			return nil
+		},
 	})
-	rep := &usage.Reporter{
-		Status: m.Status,
-		Now:    time.Now,
-		HTTP:   &http.Client{Timeout: 30 * time.Second},
-		Device: usage.Device{Name: usage.Hostname(), Platform: usage.Platform, OSVersion: usage.OSVersion(), ClientVersion: service.Version},
-		Dir:    usage.StateDir(),
-	}
+	rep.Status = m.Status
 	if err := tunnel.EnsurePrivateDir(rep.Dir); err != nil {
 		log.Printf("usage: state directory: %v (device kept in memory)", err)
 		rep.Dir = ""

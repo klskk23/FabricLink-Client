@@ -84,6 +84,20 @@ type Device struct {
 	Platform      string
 	OSVersion     string
 	ClientVersion string
+	// SystemID (MachineGuid, hardware UUID, machine-id) makes a reinstall
+	// register as the same device; it is only sent hashed (Fingerprint).
+	SystemID string
+}
+
+// Fingerprint is the SHA-256 the server matches devices by: the system id,
+// server, enterprise and VPN username, each followed by a newline. Empty
+// without a system id.
+func Fingerprint(systemID string, t *Target) string {
+	if systemID == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(systemID + "\n" + t.Server + "\n" + t.Enterprise + "\n" + t.Username + "\n"))
+	return hex.EncodeToString(h[:])
 }
 
 // Reporter follows the tunnel and uploads usage.
@@ -298,6 +312,85 @@ func (r *Reporter) send(ctx context.Context, owner string, t *Target, events []e
 	return status, nil
 }
 
+// Conflict is another device of the same account on a node.
+type Conflict struct {
+	Name      string    `json:"name"`
+	Platform  string    `json:"platform"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// Conflicts asks the server which other devices of t's account are connected
+// to node now. Without usage reporting (nil target, reporting off) it
+// returns nothing.
+func (r *Reporter) Conflicts(ctx context.Context, owner string, t *Target, node string) ([]Conflict, error) {
+	if t == nil || node == "" {
+		return nil, nil
+	}
+	if err := t.valid(); err != nil {
+		return nil, err
+	}
+	creds, err := r.credentials(ctx, owner, t)
+	if err != nil || creds == nil {
+		return nil, err
+	}
+	status, raw, err := r.post(ctx, t.Server+"/client/v1/conflicts", creds.Token,
+		map[string]any{"device": creds.Device, "node": node, "username": t.Username})
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNotFound || status == http.StatusUnauthorized {
+		r.forget(owner, t)
+		return nil, fmt.Errorf("device no longer known (HTTP %d)", status)
+	}
+	if status != http.StatusOK {
+		return nil, nil
+	}
+	var out struct {
+		Devices []Conflict `json:"devices"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out.Devices, nil
+}
+
+// KickPolls are when (after losing the tunnel) the server is asked whether
+// another device took over: that device reports connecting ~3 s after it is
+// up.
+var KickPolls = []time.Duration{3 * time.Second, 6 * time.Second, 9 * time.Second}
+
+// TookOver reports the device that connected to node as the same account
+// around the time the tunnel was lost (nodes allow one client per account),
+// or nil. It polls for up to ~9 s and is meant for tunnel.Config.BeforeReconnect.
+func (r *Reporter) TookOver(owner, node string, lost time.Time) *Conflict {
+	r.mu.Lock()
+	t := r.target
+	same := t != nil && r.ownerID == owner && !r.off
+	r.mu.Unlock()
+	if !same || node == "" {
+		return nil
+	}
+	start := time.Now()
+	for _, at := range KickPolls {
+		if d := at - time.Since(start); d > 0 {
+			time.Sleep(d)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		list, err := r.Conflicts(ctx, owner, t, node)
+		cancel()
+		if err != nil {
+			log.Printf("usage: take-over check: %v", err)
+			continue
+		}
+		for _, c := range list {
+			if c.StartedAt.After(lost.Add(-2 * time.Minute)) {
+				return &c
+			}
+		}
+	}
+	return nil
+}
+
 type credentials struct {
 	Device string `json:"device"`
 	Token  string `json:"token"`
@@ -312,10 +405,14 @@ func (r *Reporter) credentials(ctx context.Context, owner string, t *Target) (*c
 		return &c, nil
 	}
 	var out credentials
-	status, raw, err := r.post(ctx, t.Server+"/client/v1/devices", "", map[string]any{
+	reg := map[string]any{
 		"enterprise": t.Enterprise, "username": t.Username, "name": r.Device.Name, "platform": r.Device.Platform,
 		"os_version": r.Device.OSVersion, "client_version": r.Device.ClientVersion,
-	})
+	}
+	if fp := Fingerprint(r.Device.SystemID, t); fp != "" {
+		reg["fingerprint"] = fp
+	}
+	status, raw, err := r.post(ctx, t.Server+"/client/v1/devices", "", reg)
 	if err != nil {
 		return nil, err
 	}
@@ -339,8 +436,9 @@ func (r *Reporter) forget(owner string, t *Target) {
 	r.save(all)
 }
 
+// credKey: one device per OS user, server, enterprise and VPN account.
 func credKey(owner string, t *Target) string {
-	h := sha256.Sum256([]byte(owner + "\x00" + t.Server + "\x00" + t.Enterprise))
+	h := sha256.Sum256([]byte(owner + "\x00" + t.Server + "\x00" + t.Enterprise + "\x00" + t.Username))
 	return hex.EncodeToString(h[:16])
 }
 

@@ -2,9 +2,25 @@ package usage
 
 import (
 	"fmt"
+	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// SystemID is the Windows MachineGuid (stable across FabricLink reinstalls).
+func SystemID() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("MachineGuid")
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(v))
+}
 
 // StateDir keeps the device credentials.
 func StateDir() string { return `C:\ProgramData\FabricLink\state` }

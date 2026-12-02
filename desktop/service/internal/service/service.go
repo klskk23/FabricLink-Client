@@ -123,6 +123,25 @@ func (s *Service) Serve(ctx context.Context, c *ipc.Caller, method string, param
 			s.Usage.SetTarget(c.ID, req.Telemetry)
 		}
 		return view(st, c), nil, nil
+	case "usage.conflicts":
+		// Other devices of the account on a node (asked before connecting).
+		var req struct {
+			Telemetry *usage.Target `json:"telemetry"`
+			Node      string        `json:"node"`
+		}
+		if err := decode(params, &req); err != nil {
+			return nil, nil, err
+		}
+		list := []usage.Conflict{}
+		if s.Usage != nil {
+			cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			found, err := s.Usage.Conflicts(cctx, c.ID, req.Telemetry, req.Node)
+			cancel()
+			if err == nil && found != nil {
+				list = found
+			}
+		}
+		return map[string]any{"devices": list}, nil, nil
 	case "disconnect":
 		st, err := s.M.Disconnect(owner(c), c.Admin)
 		if err != nil {

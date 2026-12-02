@@ -15,6 +15,8 @@ import (
 type fakeServer struct {
 	mu       sync.Mutex
 	regs     int
+	regBody  []map[string]any
+	conflict []map[string]any // reply of /client/v1/conflicts
 	reports  []map[string]any
 	status   int // reply to reports; 0 = 204
 	down     bool
@@ -40,8 +42,15 @@ func newServer(t *testing.T) *fakeServer {
 				return
 			}
 			f.regs++
+			f.regBody = append(f.regBody, body)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]string{"device": "0123456789abcdef", "token": "tok"})
+		case "/client/v1/conflicts":
+			if r.Header.Get("Authorization") != "Bearer tok" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"devices": append([]map[string]any{}, f.conflict...)})
 		case "/client/v1/telemetry":
 			if r.Header.Get("Authorization") != "Bearer tok" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -247,5 +256,55 @@ func TestTargetValidation(t *testing.T) {
 		if err := tg.valid(); (err == nil) != tc.ok {
 			t.Errorf("%s: %v", tc.server, err)
 		}
+	}
+}
+
+func TestFingerprintAndPerAccountDevices(t *testing.T) {
+	f := newServer(t)
+	s := newSim(t, f)
+	s.r.Device.SystemID = "machine-1"
+	tg := &Target{Server: f.srv.URL, Enterprise: "Acme0001", Username: "alice"}
+	if _, err := s.r.Conflicts(context.Background(), "1000", tg, "node-1"); err != nil {
+		t.Fatal(err)
+	}
+	if f.regs != 1 || f.regBody[0]["fingerprint"] != Fingerprint("machine-1", tg) || len(Fingerprint("machine-1", tg)) != 64 {
+		t.Fatalf("registration: %+v", f.regBody)
+	}
+	// Same account again: no new registration. Another account: its own device.
+	_, _ = s.r.Conflicts(context.Background(), "1000", tg, "node-1")
+	bob := &Target{Server: f.srv.URL, Enterprise: "Acme0001", Username: "bob"}
+	_, _ = s.r.Conflicts(context.Background(), "1000", bob, "node-1")
+	if f.regs != 2 || f.regBody[1]["fingerprint"] == f.regBody[0]["fingerprint"] {
+		t.Fatalf("per-account devices: %d %+v", f.regs, f.regBody)
+	}
+	if Fingerprint("", tg) != "" {
+		t.Fatal("no system id must mean no fingerprint")
+	}
+}
+
+func TestTookOver(t *testing.T) {
+	saved := KickPolls
+	KickPolls = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond}
+	defer func() { KickPolls = saved }()
+	f := newServer(t)
+	s := newSim(t, f)
+	lost := time.Now()
+	if c := s.r.TookOver("1000", "node-1", lost); c != nil {
+		t.Fatalf("nobody else: %+v", c)
+	}
+	f.mu.Lock()
+	f.conflict = []map[string]any{{"name": "OLD-PC", "platform": "windows", "started_at": lost.Add(-time.Hour)}}
+	f.mu.Unlock()
+	if c := s.r.TookOver("1000", "node-1", lost); c != nil {
+		t.Fatalf("a device connected an hour ago did not take over: %+v", c)
+	}
+	f.mu.Lock()
+	f.conflict = []map[string]any{{"name": "Pixel 8", "platform": "android", "started_at": lost.Add(2 * time.Second)}}
+	f.mu.Unlock()
+	if c := s.r.TookOver("1000", "node-1", lost); c == nil || c.Name != "Pixel 8" {
+		t.Fatalf("take-over: %+v", c)
+	}
+	if c := s.r.TookOver("2000", "node-1", lost); c != nil {
+		t.Fatal("another OS user's tunnel is not ours to check")
 	}
 }

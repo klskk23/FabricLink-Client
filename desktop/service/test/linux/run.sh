@@ -21,6 +21,9 @@ cp /secrets/creds.txt /work/creds.txt
 cp /work/profile.ovpn /work/denied.ovpn && echo "up /bin/sh" >> /work/denied.ovpn
 chmod 644 /work/*
 
+# A real system has a machine id (the device fingerprint's source); the
+# minimal container image does not.
+[ -s /etc/machine-id ] || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/machine-id
 FABRICLINK_OPENVPN=/usr/sbin/openvpn fabriclink-service serve >/tmp/service.log 2>&1 &
 for i in $(seq 1 50); do [ -S /var/run/fabriclink-service.sock ] && break; sleep 0.1; done
 
@@ -96,6 +99,23 @@ grown=$(( rx - rx0 ))
 echo "usage: tunnel counted $grown bytes received since connecting, reports carry $sum"
 check "usage: at least 64 KiB reported" test "$sum" -ge 65536
 check "usage: reported download matches the tunnel counter (within 8 KiB)" test $(( grown - sum <= 8192 && sum - grown <= 8192 )) = 1
+
+# A reinstall (device credentials gone) registers with the same fingerprint.
+rm -f /var/lib/fabriclink/devices.json
+FLCTL_TELEMETRY='{"server":"http://127.0.0.1:18080","enterprise":"IT0001"}' as alice flctl connect /work/profile.ovpn /work/creds.txt >/dev/null
+check "reconnects for the fingerprint check" wait_state connected 60
+sleep 5
+check "usage: registered twice with the same 64-digit fingerprint" test "$(jq -rs '[.[].fingerprint] | (length==2 and .[0]==.[1] and (.[0]|length)==64)' /tmp/reports.jsonl.reg)" = true
+tgt='{"telemetry":{"server":"http://127.0.0.1:18080","enterprise":"IT0001","username":"x"},"node":"flctl"}'
+check "usage.conflicts answers" test "$(as alice flctl call usage.conflicts "$tgt" | jq '.devices|length')" = 0
+
+# Another device of the account takes the node over: no reconnect, a reason.
+touch /tmp/reports.jsonl.takeover
+pkill -9 -x openvpn
+out=$(as alice flctl wait failed 40 | mask)
+check "take-over: stops with in_use_elsewhere" test "$(jq -r '.error.code + " " + .error.details.device' <<<"$out")" = "in_use_elsewhere OTHER-PC"
+check "take-over: no OpenVPN restarted" bash -c "! pgrep -x openvpn"
+rm -f /tmp/reports.jsonl.takeover
 
 echo "passed $pass, failed $fail"
 if [ "$fail" != 0 ]; then

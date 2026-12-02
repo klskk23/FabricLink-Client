@@ -2,8 +2,23 @@ package usage
 
 import (
 	"os/exec"
+	"regexp"
 	"strings"
 )
+
+var platformUUID = regexp.MustCompile(`"IOPlatformUUID" = "([0-9A-Fa-f-]+)"`)
+
+// SystemID is the Mac's hardware UUID (stable across reinstalls).
+func SystemID() string {
+	out, err := exec.Command("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice").Output()
+	if err != nil {
+		return ""
+	}
+	if m := platformUUID.FindSubmatch(out); m != nil {
+		return strings.ToLower(string(m[1]))
+	}
+	return ""
+}
 
 // StateDir keeps the device credentials; removed by the uninstaller with the
 // rest of /Library/FabricLink.

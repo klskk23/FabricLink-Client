@@ -406,3 +406,38 @@ func TestLaunchHooksStartFailureStopsOpenVPN(t *testing.T) {
 	m.Disconnect(alice, false)
 	waitState(t, m, Idle, nil)
 }
+
+func TestBeforeReconnectCanEndTheSession(t *testing.T) {
+	m, dir := newTestManager(t, "crash-once")
+	var calls int
+	var mu sync.Mutex
+	m.cfg.BeforeReconnect = func(o Owner, n Node, lost time.Time) *ipc.Error {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		if o.ID != alice.ID || n.ID != "n1" || lost.IsZero() {
+			t.Errorf("hook got %+v %+v %v", o, n, lost)
+		}
+		return &ipc.Error{Code: "in_use_elsewhere", Message: "taken over", Details: map[string]string{"device": "Pixel 8"}}
+	}
+	connect(t, m, fakePass)
+	st := waitState(t, m, Failed, nil)
+	if st.Error == nil || st.Error.Code != "in_use_elsewhere" {
+		t.Fatalf("status: %+v", st)
+	}
+	if n := len(launches(t, dir)); n != 1 {
+		t.Fatalf("reconnected anyway: %d launches", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("hook calls: %d", calls)
+	}
+}
+
+func TestBeforeReconnectNilReconnects(t *testing.T) {
+	m, dir := newTestManager(t, "crash-once")
+	m.cfg.BeforeReconnect = func(Owner, Node, time.Time) *ipc.Error { return nil }
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, func(st Status) bool { return len(launches(t, dir)) == 2 })
+}

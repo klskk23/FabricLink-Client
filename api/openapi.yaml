@@ -150,6 +150,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /client/v1/conflicts:
+    post:
+      operationId: listConflicts
+      summary: Other devices of the same account connected to a node
+      description: |
+        Nodes allow one client per VPN account. Clients ask before connecting
+        (to warn that connecting will disconnect the other device) and after an
+        unexpected disconnect (to tell whether another device took over).
+        Needs usage reporting: devices that do not report are not seen.
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConflictQuery'
+      responses:
+        '200':
+          description: Other connected devices, newest first (may be empty).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conflicts'
+        '400':
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or wrong token (code `invalid_device`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Usage reporting is off for the enterprise (code `telemetry_disabled`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Device unknown (code `device_unknown`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Source blocked (code `source_blocked`) or rate limited by the proxy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /healthz:
     get:
       operationId: health
@@ -258,6 +312,15 @@ components:
         client_version:
           type: string
           maxLength: 30
+        fingerprint:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: |
+            SHA-256 (hex) of the system's id (Windows MachineGuid, macOS
+            hardware UUID, Android ANDROID_ID), the server address, the
+            enterprise code and the VPN username, each followed by a newline.
+            Registering again with the same fingerprint returns the same device
+            with a new token, so reinstalling keeps the device.
     DeviceToken:
       type: object
       additionalProperties: false
@@ -349,6 +412,38 @@ components:
               type: integer
               format: int64
               minimum: 0
+    ConflictQuery:
+      type: object
+      additionalProperties: false
+      required: [device, node, username]
+      properties:
+        device:
+          type: string
+        node:
+          type: string
+          description: Node id.
+        username:
+          type: string
+          description: VPN username about to connect.
+    Conflicts:
+      type: object
+      additionalProperties: false
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, platform, started_at]
+            properties:
+              name:
+                type: string
+              platform:
+                type: string
+              started_at:
+                type: string
+                format: date-time
     Error:
       type: object
       required: [error]

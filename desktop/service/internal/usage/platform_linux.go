@@ -6,6 +6,15 @@ import (
 	"strings"
 )
 
+// SystemID is /etc/machine-id.
+func SystemID() string {
+	b, err := os.ReadFile("/etc/machine-id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
 // StateDir keeps the device credentials.
 func StateDir() string { return "/var/lib/fabriclink" }
 
