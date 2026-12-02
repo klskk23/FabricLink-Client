@@ -63,6 +63,8 @@ jobs:
           "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics >/dev/null
           VCPKG_ROOT="$RUNNER_TEMP/vcpkg" ovpn3/build.sh
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
       - name: Signed release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

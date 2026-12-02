@@ -139,9 +139,16 @@ jobs:
           VCPKG_ROOT="$RUNNER_TEMP/vcpkg" ovpn3/build.sh
       - run: cat ovpn3/out/VERSION && ls -la ovpn3/out/jniLibs/*
 
+      # The dependency cache is written from main and m3 (by default only
+      # main writes it), so pushes do not download everything from Maven
+      # Central each time; it rate-limits (429) heavy downloads.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/m3' }}
       - name: Unit tests, debug APK and (unsigned) minified release APK
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+        run: |
+          tasks=":app:testDebugUnitTest :app:assembleDebug :app:assembleRelease"
+          ./gradlew --no-daemon $tasks || { echo "::warning::Gradle failed, retrying once in 90 s (Maven Central rate limits)"; sleep 90; ./gradlew --no-daemon $tasks; }
       - uses: actions/upload-artifact@v4
         with:
           name: fabriclink-android-debug
