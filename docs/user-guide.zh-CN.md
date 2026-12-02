@@ -114,7 +114,18 @@ FabricLink 是 FancyWAN SD-WAN 的客户端：输入企业号和账号后，就�
 - **macOS**：在终端执行 `sudo /Library/FabricLink/uninstall.sh`。钥匙串里保存的密码不会自动删除，可以在"钥匙串访问"里手动删除。
 - **Android**：长按图标 → 卸载。
 
-## 9. 开源许可
+## 9. 使用统计
+
+如果公司开启了使用统计，FabricLink 在 VPN 连接期间会向 FabricLink 服务器报告以下信息，供公司 IT 和 FancyWAN 查看在线情况和流量：
+
+- 企业号、VPN 用户名；
+- 设备名（电脑名或手机型号）、操作系统及版本、FabricLink 版本；
+- 每次连接的开始和结束时间、所连节点、隧道 IP；
+- 每分钟的上传、下载流量和峰值速率。
+
+不会报告访问了哪些网站或地址，也不会报告任何内容。公网 IP 由服务器在收到报告时记录。是否开启由公司在 FabricLink 后台设置。
+
+## 10. 开源许可
 
 FabricLink 使用了 OpenVPN 等开源组件。许可文件位置：
 - **Windows**：`C:\Program Files\FabricLink\licenses\`

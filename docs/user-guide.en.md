@@ -114,7 +114,18 @@ The **Details** link next to an error message shows technical information. Inclu
 - **macOS**: in Terminal, run `sudo /Library/FabricLink/uninstall.sh`. The saved password stays in the keychain; you can delete it in Keychain Access.
 - **Android**: long-press the icon → Uninstall.
 
-## 9. Open-source licences
+## 9. Usage statistics
+
+If your company turns on usage statistics, FabricLink reports the following to the FabricLink server while the VPN is connected, so your IT team and FancyWAN can see who is online and how much traffic is used:
+
+- enterprise code and VPN username;
+- device name (computer name or phone model), operating system and version, FabricLink version;
+- start and end time of each connection, the node, and the tunnel IP;
+- upload and download traffic and peak rates per minute.
+
+FabricLink never reports which sites or addresses you visit, or any content. The server records your public IP address when a report arrives. Your company decides whether statistics are on in the FabricLink admin console.
+
+## 10. Open-source licences
 
 FabricLink uses open-source components such as OpenVPN. Licence files are in:
 - **Windows**: `C:\Program Files\FabricLink\licenses\`
