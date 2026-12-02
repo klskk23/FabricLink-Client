@@ -20,6 +20,7 @@ FAILS=0
 STARTED_EMU=0
 
 cleanup() {
+  [ -n "${FAKE:-}" ] && kill "$FAKE" 2>/dev/null
   adb shell run-as $PKG rm -rf files/e2e >/dev/null 2>&1
   rm -rf "$WORK"
   [ $STARTED_EMU = 1 ] && adb emu kill >/dev/null 2>&1
@@ -81,6 +82,17 @@ for f in profile.ovpn creds.txt creds-bad.txt; do
 done
 adb shell appops set $PKG ACTIVATE_VPN allow
 
+# Usage reports go to a local stand-in server (the emulator reaches the host's
+# loopback as 10.0.2.2); the app reads the target from its settings.
+python3 "$(dirname "$0")/fakeserver.py" "$WORK/reports.jsonl" 18080 &
+FAKE=$!
+python3 - "$WORK/creds.txt" "$WORK/settings.json" <<'PY'
+import json, sys
+user = open(sys.argv[1]).read().splitlines()[0]
+json.dump({"server": "http://10.0.2.2:18080", "enterprise": "IT0001", "username": user, "telemetry": True, "nodes": []}, open(sys.argv[2], "w"))
+PY
+adb exec-in "run-as $PKG sh -c 'cat > files/settings.json'" <"$WORK/settings.json"
+
 # --- connect
 echo "--- connect"
 adb logcat -c
@@ -120,6 +132,7 @@ check "app TCP 1.1.1.1:443 from the tunnel address" test "$PROBE" = "PROBE tcp 1
 PING=$(adb shell ping -c 3 -W 3 1.1.1.1 | tr -d '\r' | grep -oE '[0-9]+% packet loss')
 echo "shell ping 1.1.1.1: $PING"
 check "shell ping 1.1.1.1 answered" test -n "$PING" -a "$PING" != "100% packet loss"
+adb shell ping -c 40 -i 0.2 -s 1400 -q 1.1.1.1 >/dev/null 2>&1
 sleep 2
 cmd status
 wait_for "^STATUS" 10
@@ -140,6 +153,17 @@ sleep 3
 check "tun interface removed" test -z "$(tun_addr)"
 check "VPN network removed" test "$(vpn_networks)" = 0
 check "service stopped" test "$(adb shell dumpsys activity services $PKG | tr -d '\r' | grep -c FabricVpnService)" = 0
+
+# --- usage reports
+echo "--- usage reports"
+sleep 6
+check "usage: reports received" test -s "$WORK/reports.jsonl"
+check "usage: up and down events" test "$(python3 -c 'import json,sys;print(",".join(e["k"] for l in open(sys.argv[1]) for e in json.loads(l).get("events",[])))' "$WORK/reports.jsonl" 2>/dev/null)" = "up,down"
+check "usage: node and tunnel IP in up" test "$(python3 -c 'import json,sys;u=[e for l in open(sys.argv[1]) for e in json.loads(l).get("events",[]) if e["k"]=="up"][0];print(bool(u.get("node")) and bool(u.get("ip")) and bool(u.get("u")))' "$WORK/reports.jsonl" 2>/dev/null)" = True
+SUM=$(python3 -c 'import json,sys;print(sum(m[0] for l in open(sys.argv[1]) for r in json.loads(l).get("samples",[]) for m in r["m"]))' "$WORK/reports.jsonl" 2>/dev/null || echo 0)
+echo "usage: tunnel counted ${RX:-0} bytes received, reports carry $SUM"
+check "usage: at least 32 KiB reported" test "${SUM:-0}" -ge 32768
+check "usage: reported download matches the tunnel counter (within 16 KiB)" test $(( ${RX:-0} - ${SUM:-0} <= 16384 && ${SUM:-0} - ${RX:-0} <= 16384 )) = 1
 
 # --- wrong password
 echo "--- wrong password"
