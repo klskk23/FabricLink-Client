@@ -63,8 +63,21 @@ func main() {
 		if len(lines) < 2 {
 			fail(1, fmt.Errorf("credentials file needs two lines"))
 		}
-		err = c.Call("connect", map[string]any{"profile": string(prof), "username": lines[0], "password": lines[1],
-			"node": map[string]string{"id": "flctl", "name": os.Args[2]}}, &out)
+		req := map[string]any{"profile": string(prof), "username": lines[0], "password": lines[1],
+			"node": map[string]string{"id": "flctl", "name": os.Args[2]}}
+		// FLCTL_TELEMETRY: a usage target {"server","enterprise","username"}
+		// (username defaults to the one in the credentials file).
+		if v := os.Getenv("FLCTL_TELEMETRY"); v != "" {
+			var t map[string]any
+			if err := json.Unmarshal([]byte(v), &t); err != nil {
+				fail(1, fmt.Errorf("FLCTL_TELEMETRY: %w", err))
+			}
+			if _, ok := t["username"]; !ok {
+				t["username"] = lines[0]
+			}
+			req["telemetry"] = t
+		}
+		err = c.Call("connect", req, &out)
 	case "logs":
 		after := 0
 		if len(os.Args) > 2 {

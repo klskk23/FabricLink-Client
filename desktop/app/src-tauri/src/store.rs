@@ -35,6 +35,9 @@ pub struct Settings {
     pub nodes: Vec<CachedNode>,
     /// Unix seconds of the last successful refresh.
     pub last_refresh: Option<u64>,
+    /// The enterprise asks for usage reports (from the last refresh).
+    #[serde(default)]
+    pub telemetry: bool,
 }
 
 impl Settings {
@@ -48,6 +51,7 @@ impl Settings {
     /// nodes cached by versions before 1.0.0, until the first refresh.)
     pub fn apply_profiles(&mut self, p: &Profiles) {
         self.nodes = p.nodes.iter().map(cached).collect();
+        self.telemetry = p.telemetry;
         if let Some(sel) = &self.selected_node {
             if !self.nodes.iter().any(|n| &n.id == sel) {
                 self.selected_node = None;
@@ -137,7 +141,7 @@ mod tests {
     }
 
     fn profiles(nodes: Vec<Node>) -> Profiles {
-        Profiles { enterprise: "Acme0001".into(), nodes, migration: None }
+        Profiles { enterprise: "Acme0001".into(), nodes, migration: None, telemetry: true }
     }
 
     #[test]
@@ -162,6 +166,17 @@ mod tests {
         s.nodes[1].id = "old".into();
         s.apply_profiles(&profiles(vec![node("c", "C")]));
         assert!(s.nodes.iter().all(|n| !n.offline) && s.nodes.len() == 1);
+    }
+
+    #[test]
+    fn refresh_records_whether_to_report_usage() {
+        let mut s = Settings::default();
+        s.apply_profiles(&profiles(vec![node("a", "A")]));
+        assert!(s.telemetry);
+        let mut off = profiles(vec![node("a", "A")]);
+        off.telemetry = false;
+        s.apply_profiles(&off);
+        assert!(!s.telemetry);
     }
 
     #[test]

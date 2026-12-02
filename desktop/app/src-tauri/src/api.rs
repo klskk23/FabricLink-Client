@@ -30,6 +30,9 @@ pub struct Profiles {
     pub enterprise: String,
     pub nodes: Vec<Node>,
     pub migration: Option<Migration>,
+    /// Whether this enterprise asks clients to report usage.
+    #[serde(default)]
+    pub telemetry: bool,
 }
 
 #[derive(Deserialize)]

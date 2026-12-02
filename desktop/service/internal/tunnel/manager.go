@@ -350,3 +350,7 @@ func (m *Manager) run(s *session) {
 	m.logf("disconnected")
 	m.updateLocked(func(st *Status) { *st = Status{State: Idle} })
 }
+
+// EnsurePrivateDir creates dir readable only by the service (and, on
+// Windows, administrators), like the run directory.
+func EnsurePrivateDir(dir string) error { return ensureRunDir(dir) }

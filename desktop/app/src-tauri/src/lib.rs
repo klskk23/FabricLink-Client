@@ -143,7 +143,7 @@ impl App {
     }
 
     async fn connect(&self, node_id: Option<String>) -> Result<Value> {
-        let (node, ent, user) = {
+        let (node, ent, user, telemetry) = {
             let mut st = self.store.lock().await;
             let s = &mut st.settings;
             let (Some(ent), Some(user)) = (s.enterprise.clone(), s.username.clone()) else {
@@ -158,16 +158,17 @@ impl App {
                 s.selected_node = Some(id);
                 let _ = st.save();
             }
-            (node, ent, user)
+            // Usage reports go to the address the app itself uses.
+            let telemetry = s.telemetry.then(|| json!({"server": Self::server_of(s), "enterprise": ent, "username": user}));
+            (node, ent, user, telemetry)
         };
         let password = keychain::load(&ent, &user)?;
-        self.service
-            .call(
-                "connect",
-                json!({"profile": node.config, "username": user, "password": password,
-                       "node": {"id": node.id, "name": node.name}}),
-            )
-            .await
+        let mut req = json!({"profile": node.config, "username": user, "password": password,
+                             "node": {"id": node.id, "name": node.name}});
+        if let Some(t) = telemetry {
+            req["telemetry"] = t;
+        }
+        self.service.call("connect", req).await
     }
 }
 

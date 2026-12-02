@@ -11,8 +11,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -23,6 +25,7 @@ import (
 	"fabriclink/desktop/service/internal/logbuf"
 	"fabriclink/desktop/service/internal/service"
 	"fabriclink/desktop/service/internal/tunnel"
+	"fabriclink/desktop/service/internal/usage"
 )
 
 func main() {
@@ -73,8 +76,22 @@ func run(stop <-chan struct{}) error {
 		Log:     logbuf.New(2000, func(e logbuf.Entry) { log.Print(e.Line) }),
 		Hooks:   hooks,
 	})
+	rep := &usage.Reporter{
+		Status: m.Status,
+		Now:    time.Now,
+		HTTP:   &http.Client{Timeout: 30 * time.Second},
+		Device: usage.Device{Name: usage.Hostname(), Platform: usage.Platform, OSVersion: usage.OSVersion(), ClientVersion: service.Version},
+		Dir:    usage.StateDir(),
+	}
+	if err := tunnel.EnsurePrivateDir(rep.Dir); err != nil {
+		log.Printf("usage: state directory: %v (device kept in memory)", err)
+		rep.Dir = ""
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go rep.Run(ctx)
 	errc := make(chan error, 1)
-	go func() { errc <- ipc.Listen(service.Authorize, &service.Service{M: m}) }()
+	go func() { errc <- ipc.Listen(service.Authorize, &service.Service{M: m, Usage: rep}) }()
 	log.Printf("fabriclink-service %s started", service.Version)
 	select {
 	case err := <-errc:

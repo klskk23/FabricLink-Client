@@ -39,6 +39,7 @@ import (
 	"fabriclink/desktop/service/internal/diag"
 	"fabriclink/desktop/service/internal/ipc"
 	"fabriclink/desktop/service/internal/tunnel"
+	"fabriclink/desktop/service/internal/usage"
 )
 
 // Version is set at build time.
@@ -51,6 +52,8 @@ var TeamID = ""
 // Service is the IPC handler.
 type Service struct {
 	M *tunnel.Manager
+	// Usage, when set, reports VPN usage for connects that ask for it.
+	Usage *usage.Reporter
 
 	diagOnce sync.Once
 }
@@ -104,13 +107,20 @@ func (s *Service) Serve(ctx context.Context, c *ipc.Caller, method string, param
 	case "status":
 		return view(s.M.Status(), c), nil, nil
 	case "connect":
-		var req tunnel.ConnectRequest
+		var req struct {
+			tunnel.ConnectRequest
+			// Telemetry, when the enterprise asks for usage reports.
+			Telemetry *usage.Target `json:"telemetry"`
+		}
 		if err := decode(params, &req); err != nil {
 			return nil, nil, err
 		}
-		st, err := s.M.Connect(owner(c), req)
+		st, err := s.M.Connect(owner(c), req.ConnectRequest)
 		if err != nil {
 			return nil, nil, err
+		}
+		if s.Usage != nil {
+			s.Usage.SetTarget(c.ID, req.Telemetry)
 		}
 		return view(st, c), nil, nil
 	case "disconnect":

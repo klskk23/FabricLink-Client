@@ -3,9 +3,11 @@ info:
   title: FabricLink Client API
   version: 1.0.0
   description: |
-    Public API used by FabricLink clients to fetch the nodes of an enterprise.
-    The enterprise code is the only credential; it is sent in the request
-    body so it never appears in URLs or access logs.
+    Public API used by FabricLink clients to fetch the nodes of an enterprise
+    and to report usage. The enterprise code is the only credential for
+    fetching; it is sent in the request body so it never appears in URLs or
+    access logs. Usage reports carry a per-device token issued at
+    registration.
 
     Sources that query many unknown enterprise codes are temporarily blocked
     (HTTP 429 for every request from that source until the block expires).
@@ -52,6 +54,102 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /client/v1/devices:
+    post:
+      operationId: registerDevice
+      summary: Register a device for usage reporting
+      description: |
+        Called once per installation when the enterprise reports usage
+        (`telemetry` in Profiles). The device id and token are kept by the
+        client; a lost token means registering again as a new device.
+        Unknown codes count towards enumeration blocking like a profile fetch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '201':
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceToken'
+        '400':
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Usage reporting is off for this enterprise (code `telemetry_disabled`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown or disabled enterprise (code `enterprise_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Source blocked (code `source_blocked`) or rate limited by the proxy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /client/v1/telemetry:
+    post:
+      operationId: reportUsage
+      summary: Upload VPN session events and per-minute traffic
+      description: |
+        Sent every 5 minutes while connected and right after a connect or
+        disconnect. Minutes must be uploaded in time order: the server keeps
+        only minutes newer than the latest one it has from the device, so a
+        retried upload is never counted twice.
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Report'
+      responses:
+        '204':
+          description: Stored.
+        '400':
+          description: Malformed report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or wrong token (code `invalid_device`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Usage reporting is off for the enterprise (code `telemetry_disabled`); stop reporting until Profiles says otherwise.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Device unknown (code `device_unknown`), for example removed after 90 days without reports; register again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Source blocked (code `source_blocked`) or rate limited by the proxy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /healthz:
     get:
       operationId: health
@@ -69,6 +167,11 @@ paths:
                     type: string
                     enum: [ok]
 components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: Token returned by registerDevice.
   schemas:
     ProfilesRequest:
       type: object
@@ -83,7 +186,7 @@ components:
     Profiles:
       type: object
       additionalProperties: false
-      required: [enterprise, nodes]
+      required: [enterprise, nodes, telemetry]
       properties:
         enterprise:
           type: string
@@ -94,6 +197,9 @@ components:
             $ref: '#/components/schemas/Node'
         migration:
           $ref: '#/components/schemas/Migration'
+        telemetry:
+          type: boolean
+          description: Whether clients of this enterprise report usage (registerDevice, reportUsage).
     Node:
       type: object
       additionalProperties: false
@@ -125,6 +231,124 @@ components:
           type: string
           format: uri
           pattern: '^https://'
+    DeviceRegistration:
+      type: object
+      additionalProperties: false
+      required: [enterprise, username, platform]
+      properties:
+        enterprise:
+          type: string
+          minLength: 1
+          maxLength: 100
+        username:
+          type: string
+          minLength: 1
+          maxLength: 150
+          description: VPN username.
+        name:
+          type: string
+          maxLength: 100
+          description: Computer name or phone model.
+        platform:
+          type: string
+          enum: [windows, macos, android, linux]
+        os_version:
+          type: string
+          maxLength: 50
+        client_version:
+          type: string
+          maxLength: 30
+    DeviceToken:
+      type: object
+      additionalProperties: false
+      required: [device, token]
+      properties:
+        device:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+        token:
+          type: string
+    Report:
+      type: object
+      additionalProperties: false
+      required: [device]
+      properties:
+        device:
+          type: string
+        now:
+          type: integer
+          format: int64
+          description: The client's current Unix time; the server corrects every timestamp by the difference to its own clock.
+        username:
+          type: string
+          maxLength: 150
+        client_version:
+          type: string
+          maxLength: 30
+        os_version:
+          type: string
+          maxLength: 50
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/SessionEvent'
+        samples:
+          type: array
+          description: At most 1560 minutes in all, none older than 25 hours.
+          items:
+            $ref: '#/components/schemas/MinuteRun'
+    SessionEvent:
+      type: object
+      additionalProperties: false
+      required: [t, k, s]
+      properties:
+        t:
+          type: integer
+          format: int64
+          description: Unix time.
+        k:
+          type: string
+          enum: [up, down]
+          description: VPN connected (up) or disconnected (down).
+        s:
+          type: string
+          maxLength: 40
+          description: Session key chosen by the client, unique per device.
+        node:
+          type: string
+          description: Node id (up).
+        ip:
+          type: string
+          description: Tunnel IP (up).
+        u:
+          type: string
+          description: VPN username (up).
+    MinuteRun:
+      type: object
+      additionalProperties: false
+      required: [s, t, m]
+      properties:
+        s:
+          type: string
+          maxLength: 40
+          description: Session key.
+        t:
+          type: integer
+          format: int64
+          description: Unix time of the first minute.
+        m:
+          type: array
+          description: One entry per consecutive minute.
+          items:
+            type: array
+            minItems: 4
+            maxItems: 4
+            description: '[download bytes, upload bytes, peak download bytes/s, peak upload bytes/s]'
+            items:
+              type: integer
+              format: int64
+              minimum: 0
     Error:
       type: object
       required: [error]
