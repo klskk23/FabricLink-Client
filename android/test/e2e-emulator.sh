@@ -160,6 +160,7 @@ sleep 6
 check "usage: reports received" test -s "$WORK/reports.jsonl"
 check "usage: up and down events" test "$(python3 -c 'import json,sys;print(",".join(e["k"] for l in open(sys.argv[1]) for e in json.loads(l).get("events",[])))' "$WORK/reports.jsonl" 2>/dev/null)" = "up,down"
 check "usage: node and tunnel IP in up" test "$(python3 -c 'import json,sys;u=[e for l in open(sys.argv[1]) for e in json.loads(l).get("events",[]) if e["k"]=="up"][0];print(bool(u.get("node")) and bool(u.get("ip")) and bool(u.get("u")))' "$WORK/reports.jsonl" 2>/dev/null)" = True
+adb logcat -d -v raw -s FabricLink:I FabricLink:W | tr -d '\r' | grep -E '^usage' | tail -5 | mask
 SUM=$(python3 -c 'import json,sys;print(sum(m[0] for l in open(sys.argv[1]) for r in json.loads(l).get("samples",[]) for m in r["m"]))' "$WORK/reports.jsonl" 2>/dev/null || echo 0)
 echo "usage: tunnel counted ${RX:-0} bytes received, reports carry $SUM"
 check "usage: at least 32 KiB reported" test "${SUM:-0}" -ge 32768
