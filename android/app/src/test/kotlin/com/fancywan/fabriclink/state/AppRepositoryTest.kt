@@ -230,7 +230,8 @@ class AppRepositoryTest {
         assertEquals(apiNode("b").config, req.profile)
         api.profiles[ent] = Profiles(ent, listOf(apiNode("a")), null)
         again.refresh()
-        assertNull(again.savedRequest()) // the selected node was removed
+        // The selected node was removed: always-on falls back to the first node.
+        assertEquals("a", again.savedRequest()!!.node.id)
     }
 
     @Test fun autoRefreshAtStartAndEvery30Minutes() = runTest {

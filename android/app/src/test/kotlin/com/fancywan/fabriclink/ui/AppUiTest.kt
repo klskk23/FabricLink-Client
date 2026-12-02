@@ -160,18 +160,15 @@ class AppUiTest {
         primary("Cancel")
     }
 
-    @Test fun removedNodeIsMarkedAndCannotBeSelected() {
+    @Test fun removedNodeDisappearsAfterRefresh() {
         val r = show(signedIn = true)
         compose.onNodeWithTag("node-b").performClick()
         compose.onNodeWithTag("node-b").assertIsSelected()
         api.profiles[ent] = Profiles(ent, listOf(apiNode("a", "Tokyo")), null)
         compose.onNodeWithTag("nodes").performScrollTo()
         compose.onNodeWithContentDescription("Refresh server list").performClick()
-        compose.onNodeWithText("Removed").assertIsDisplayed()
-        compose.onNodeWithTag("node-b").assertIsNotEnabled()
-        compose.onNodeWithTag("node-a").performClick()
-        compose.onNodeWithTag("node-b").performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("node-b").assertDoesNotExist()
         assertEquals("a", r.state.value.selectedNode)
         compose.onNodeWithTag("node-a").assertIsSelected()
 
