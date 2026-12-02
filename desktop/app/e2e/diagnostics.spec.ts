@@ -7,6 +7,22 @@ async function openDiagnostics(page: Page) {
 }
 
 test.describe("diagnostics", () => {
+  test("drop-downs draw their arrow inside the field, not against the edge", async ({ page }) => {
+    await launch(page);
+    await openDiagnostics(page);
+    const dns = page.getByRole("tabpanel", { name: "DNS lookup" });
+    for (const label of ["Record type", "Resolver"]) {
+      const select = dns.getByLabel(label);
+      expect(await select.evaluate((e) => getComputedStyle(e).appearance)).toBe("none");
+      const box = (await select.boundingBox())!;
+      const chevron = (await select.locator("xpath=following-sibling::*[@data-testid='select-chevron']").boundingBox())!;
+      const inset = box.x + box.width - (chevron.x + chevron.width);
+      expect(inset).toBeGreaterThanOrEqual(10);
+      expect(inset).toBeLessThanOrEqual(16);
+    }
+    await dns.screenshot({ path: "test-results/dns-selects.png" });
+  });
+
   test("DNS comparison labels each result with its path", async ({ page }) => {
     await launch(page);
     await connectNow(page);

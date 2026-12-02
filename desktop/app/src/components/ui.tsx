@@ -4,7 +4,7 @@ import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertDialog, Switch as RadixSwitch } from "radix-ui";
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import { cn } from "../lib/utils";
 
 export const buttonVariants = cva(
@@ -131,8 +131,21 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(inputClass, className)} {...props} />;
 }
 
+/**
+ * A drop-down. The system arrow is hidden (WebView2 draws it against the
+ * edge, WebKit draws its own kind) and one chevron is drawn on every platform.
+ */
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(inputClass, "pr-8", className)} {...props} />;
+  return (
+    <div className={cn("relative", className)}>
+      <select className={cn(inputClass, "appearance-none pr-10")} {...props} />
+      <ChevronDown
+        aria-hidden="true"
+        data-testid="select-chevron"
+        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-on-surface-variant"
+      />
+    </div>
+  );
 }
 
 /** A labelled text field; `trailing` sits inside the field on the right. */
