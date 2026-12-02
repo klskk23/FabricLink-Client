@@ -313,7 +313,9 @@ func TestTunnelInfo(t *testing.T) {
 		t.Fatal("info while idle")
 	}
 	connect(t, m, fakePass)
-	waitState(t, m, Connected, nil)
+	// The interface comes from OpenVPN's output, CONNECTED from the management
+	// socket: either may arrive first.
+	waitState(t, m, Connected, func(st Status) bool { return st.Interface != "" })
 	i := m.Tunnel()
 	if i == nil || i.Interface != "tun9" || i.TunnelIP != "10.8.0.6" || i.Remote != "203.0.113.1" || i.NodeID != "n1" ||
 		!slices.Equal(i.DNSServers, []string{"10.8.0.1"}) {
