@@ -46,6 +46,10 @@ export function describeError(t: TFunction, e: ErrorLike | AppError | null | und
       const owner = detail(e.details, "owner");
       return owner ? t("errors.forbidden_owner", { owner }) : t("errors.forbidden");
     }
+    case "in_use_elsewhere": {
+      const device = detail(e.details, "device");
+      return device ? t("errors.in_use_elsewhere", { device }) : t("errors.in_use_elsewhere_generic");
+    }
     case "profile_rejected":
       return t("errors.profile_rejected", { directive: rejectedDirective(e) });
   }

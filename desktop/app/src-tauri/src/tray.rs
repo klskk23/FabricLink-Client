@@ -2,6 +2,7 @@
 //! Labels follow the system language (the UI does the same).
 
 use serde_json::Value;
+use tauri::Emitter;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -67,9 +68,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "connect" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = app.state::<crate::App>().connect(None).await {
+                    if let Err(e) = app.state::<crate::App>().connect(None, false).await {
                         log::warn!("tray connect: {e}");
                         crate::show_main(&app);
+                        if e.code == "in_use_elsewhere" {
+                            // The window asks whether to connect anyway.
+                            let _ = app.emit("app://connect-conflict", &e);
+                        }
                     }
                 });
             }

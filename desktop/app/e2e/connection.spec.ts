@@ -133,4 +133,42 @@ test.describe("connection", () => {
     await page.getByTestId("primary-action").click();
     await expect(page.getByRole("alert")).toHaveText("The VPN is in use by bob.");
   });
+
+  test("another device of the account on the node: confirm before connecting", async ({ page }) => {
+    await launch(page, { conflict: { node: "node-sg", device: "Pixel 8" } });
+    await page.getByTestId("primary-action").click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("This account is connected to this node on Pixel 8");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("status-title")).toHaveText("Not connected");
+
+    await page.getByTestId("primary-action").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Connect anyway" }).click();
+    await expect(page.getByTestId("status-title")).toHaveText("Connected securely");
+    const calls = await callsOf(page, "vpn_connect");
+    expect(calls.at(-1)).toMatchObject({ force: true });
+  });
+
+  test("the tray's connect conflict opens the dialog on the connection page", async ({ page }) => {
+    await launch(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.evaluate(() =>
+      window.__mock.emit("app://connect-conflict", { code: "in_use_elsewhere", message: "x", details: { device: "OLD-PC", node: "node-sg" } }),
+    );
+    await expect(page.getByRole("alertdialog")).toContainText("OLD-PC");
+    await expect(page.locator('[data-page="connection"]')).toBeVisible();
+  });
+
+  test("taken over by another device: the reason, and retry asks again", async ({ page }) => {
+    await launch(page, { conflict: { node: "node-sg", device: "Pixel 8" } });
+    await setStatus(page, {
+      state: "failed", owner: { id: "1000", name: "alice" }, is_owner: true, node: { id: "node-sg", name: "Singapore" },
+      error: { code: "in_use_elsewhere", message: "x", details: { device: "Pixel 8", platform: "android" } },
+    });
+    const card = page.getByRole("region", { name: "Connection status" });
+    await expect(card.getByText("This account connected to this node on Pixel 8; this device was disconnected.")).toBeVisible();
+    await page.getByTestId("primary-action").click();
+    await expect(page.getByRole("alertdialog")).toContainText("Pixel 8");
+  });
 });

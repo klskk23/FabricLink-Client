@@ -58,6 +58,8 @@ export interface MockConfig {
   updateSize?: number | null;
   /** install_update: delay between progress events (default 60 ms). */
   updateStepMs?: number;
+  /** Another device of the account is on this node: connect asks first. */
+  conflict?: { node: string; device: string } | null;
   /** install_update fails with this after the download (e.g. update_signature). */
   installError?: MockError | null;
 }
@@ -161,7 +163,7 @@ export function installMock(config: MockConfig = {}): void {
   };
   const activeStates = ["connecting", "connected", "reconnecting", "disconnecting"];
 
-  const connect = async (nodeId: string | undefined) => {
+  const connect = async (nodeId: string | undefined, force = false) => {
     if (!view.onboarded) fail("not_onboarded", "sign in first");
     const id = nodeId ?? view.selected_node;
     if (!id) fail("no_node", "no node selected");
@@ -171,6 +173,8 @@ export function installMock(config: MockConfig = {}): void {
     if (!view.service_up) fail("service_unavailable", "the FabricLink service is not running");
     const st = view.status;
     if (st.owner && !st.is_owner && activeStates.includes(st.state)) fail("busy", "the tunnel is in use by another user", { owner: st.owner.name });
+    if (!force && cfg.conflict?.node === id)
+      fail("in_use_elsewhere", "the account is connected to this node on another device", { device: cfg.conflict.device, platform: "android", node: id });
     if (view.selected_node !== id) {
       view.selected_node = id;
       pushState();
@@ -443,7 +447,7 @@ export function installMock(config: MockConfig = {}): void {
       pushState();
       return null;
     },
-    vpn_connect: ({ nodeId }) => connect(nodeId),
+    vpn_connect: ({ nodeId, force }) => connect(nodeId, !!force),
     vpn_disconnect: () => disconnect(),
     service_call: ({ method, params }) => service(method, params ?? {}),
     set_auto_connect: async ({ enabled }) => {

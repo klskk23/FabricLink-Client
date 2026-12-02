@@ -76,7 +76,9 @@ export const api = {
   switchAccount: (username: string, password: string) => invoke<void>("switch_account", { username, password }),
   refreshNodes: () => invoke<void>("refresh_nodes"),
   selectNode: (id: string) => invoke<void>("select_node", { id }),
-  connect: (nodeId?: string) => invoke<unknown>("vpn_connect", nodeId ? { nodeId } : {}),
+  /** `force` skips the check for another device of the account on the node. */
+  connect: (nodeId?: string, force?: boolean) =>
+    invoke<unknown>("vpn_connect", { ...(nodeId ? { nodeId } : {}), ...(force ? { force } : {}) }),
   disconnect: () => invoke<unknown>("vpn_disconnect"),
   setAutoConnect: (enabled: boolean) => invoke<void>("set_auto_connect", { enabled }),
   logout: () => invoke<void>("logout"),

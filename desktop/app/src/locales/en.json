@@ -281,6 +281,13 @@
     "update_launch": "The installer didn’t start. If you declined the administrator prompt, try again.",
     "unknown": "Something went wrong: {message}",
     "showDetails": "Details",
-    "hideDetails": "Hide details"
+    "hideDetails": "Hide details",
+    "in_use_elsewhere": "This account connected to this node on {device}; this device was disconnected.",
+    "in_use_elsewhere_generic": "This account connected to this node on another device; this device was disconnected."
+  },
+  "conflict": {
+    "title": "This account is connected to this node on {device}",
+    "otherDevice": "another device",
+    "connectAnyway": "Connect anyway"
   }
 }

@@ -279,6 +279,13 @@
     "update_launch": "安装程序未能启动。如果你拒绝了管理员授权，请重试。",
     "unknown": "程序出现错误：{message}",
     "showDetails": "详情",
-    "hideDetails": "收起"
+    "hideDetails": "收起",
+    "in_use_elsewhere": "此账号已在 {device} 上连接该节点，本机已断开。",
+    "in_use_elsewhere_generic": "此账号已在其他设备上连接该节点，本机已断开。"
+  },
+  "conflict": {
+    "title": "此账号已在 {device} 上连接该节点",
+    "otherDevice": "其他设备",
+    "connectAnyway": "仍然连接"
   }
 }

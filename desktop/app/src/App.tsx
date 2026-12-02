@@ -1,8 +1,9 @@
-import { useState, type ComponentType } from "react";
+import { useCallback, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Activity, AlertTriangle, LoaderCircle, ScrollText, Settings as SettingsIcon, Shield } from "lucide-react";
 import { AppProvider, inUseByOther, useAppState, useView } from "./state/app";
 import { Button } from "./components/ui";
+import { ConnectConflictDialog } from "./components/ConnectConflict";
 import { Logo } from "./components/Logo";
 import { UpdateBanner } from "./components/Update";
 import { describeError } from "./lib/errors";
@@ -84,9 +85,11 @@ function Shell() {
     setVisited((v) => (v.has(id) ? v : new Set(v).add(id)));
   };
   const dot = statusDot(status);
+  const showConnection = useCallback(() => setPage("connection"), []);
 
   return (
     <div className="flex h-full">
+      <ConnectConflictDialog onShow={showConnection} />
       <nav aria-label={t("nav.label")} className="flex w-[88px] shrink-0 flex-col items-center gap-3 bg-surface-container py-4">
         <Logo className="mb-3 size-9" />
         {PAGES.map(({ id, icon: Icon }) => {

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Check, Eye, EyeOff, KeyRound, LoaderCircle, RefreshCw, ShieldAlert, ShieldCheck, ShieldOff, Users } from "lucide-react";
 import { api } from "../bridge";
 import { Badge, Button, Card, CardTitle, Detail, ErrorText, IconButton, TextField } from "../components/ui";
+import { connectChecked } from "../components/ConnectConflict";
 import { Page } from "../components/Page";
 import { RateChart } from "../components/RateChart";
 import { describeError } from "../lib/errors";
@@ -71,7 +72,7 @@ function StatusCard() {
       setPending(false);
     }
   };
-  const connect = (id?: string) => run(() => api.connect(id ?? selected?.id));
+  const connect = (id?: string) => run(() => connectChecked(id ?? selected?.id));
   const disconnect = () => run(() => api.disconnect());
 
   const failure = state === "failed" ? status.error : null;

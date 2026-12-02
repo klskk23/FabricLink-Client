@@ -142,7 +142,10 @@ impl App {
         }
     }
 
-    async fn connect(&self, node_id: Option<String>) -> Result<Value> {
+    /// Connects a node. Unless `force`, first asks (through the service)
+    /// whether another device of the account is on the node: nodes allow one
+    /// client per account, so connecting would disconnect it.
+    async fn connect(&self, node_id: Option<String>, force: bool) -> Result<Value> {
         let (node, ent, user, telemetry) = {
             let mut st = self.store.lock().await;
             let s = &mut st.settings;
@@ -162,6 +165,14 @@ impl App {
             }
             (node, ent, user, telemetry)
         };
+        if let (false, Some(t)) = (force, telemetry.as_ref()) {
+            let res = self.service.call("usage.conflicts", json!({"telemetry": t, "node": node.id})).await;
+            if let Some(first) = res.ok().and_then(|v| v.get("devices").and_then(Value::as_array).and_then(|a| a.first().cloned())) {
+                let mut e = AppError::new("in_use_elsewhere", "the account is connected to this node on another device");
+                e.details = Some(json!({"device": first.get("name"), "platform": first.get("platform"), "node": node.id}));
+                return Err(e);
+            }
+        }
         let password = keychain::load(&ent, &user)?;
         let mut req = json!({"profile": node.config, "username": user, "password": password,
                              "node": {"id": node.id, "name": node.name}});
@@ -313,7 +324,7 @@ async fn switch_account(handle: AppHandle, app: State<'_, App>, username: String
         log::info!("VPN account switched to {username}");
         emit_state(&handle).await;
         if reconnect {
-            app.connect(None).await?;
+            app.connect(None, true).await?;
         }
         Ok(())
     }
@@ -348,9 +359,9 @@ async fn select_node(handle: AppHandle, app: State<'_, App>, id: String) -> Resu
 }
 
 #[tauri::command]
-async fn vpn_connect(app: State<'_, App>, node_id: Option<String>) -> Result<Value> {
+async fn vpn_connect(app: State<'_, App>, node_id: Option<String>, force: Option<bool>) -> Result<Value> {
     logged("vpn_connect", async move {
-        app.connect(node_id).await
+        app.connect(node_id, force.unwrap_or(false)).await
     }
     .await)
 }
@@ -520,7 +531,7 @@ async fn auto_connect(handle: AppHandle) {
         if a.service_state.lock().unwrap().0 {
             let status = a.status.lock().unwrap().get("state").and_then(Value::as_str).unwrap_or("idle").to_string();
             if status == "idle" || status == "failed" {
-                if let Err(e) = a.connect(None).await {
+                if let Err(e) = a.connect(None, false).await {
                     log::warn!("auto-connect: {e}");
                 }
             }
