@@ -32,16 +32,15 @@ data class Settings(
     val onboarded: Boolean get() = enterprise != null && username != null
 
     /**
-     * Merges a fresh node list: order and content follow the server; nodes it
-     * no longer lists stay, marked offline, so the user sees what went away.
+     * Replaces the node list with the server's: order, content and membership
+     * follow the server, so removed nodes disappear. Nodes keep their id, so a
+     * renamed node stays selected. (`offline` only remains on nodes cached by
+     * versions before 1.0.0, until the first refresh.)
      */
     fun applyProfiles(p: Profiles, now: Long): Settings {
         val fresh = p.nodes.map { CachedNode(it.id, it.name, it.type, it.config, it.updatedAt) }
-        val gone = nodes.filter { old -> fresh.none { it.id == old.id } }.map { it.copy(offline = true) }
-        val merged = fresh + gone
-        var selected = selectedNode?.takeIf { sel -> merged.any { it.id == sel } }
-        if (selected == null) selected = merged.firstOrNull { !it.offline }?.id
-        return copy(nodes = merged, selectedNode = selected, lastRefresh = now)
+        val selected = selectedNode?.takeIf { sel -> fresh.any { it.id == sel } } ?: fresh.firstOrNull()?.id
+        return copy(nodes = fresh, selectedNode = selected, lastRefresh = now)
     }
 
     /** Follows a migration directive: later requests go to the new address. */

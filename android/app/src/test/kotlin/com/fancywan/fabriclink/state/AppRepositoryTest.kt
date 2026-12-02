@@ -109,7 +109,7 @@ class AppRepositoryTest {
         assertNull(r.state.value.refreshError)
     }
 
-    @Test fun removedNodesStayMarkedAndCannotBeConnected() = runTest {
+    @Test fun removedNodesDisappearAndCannotBeConnected() = runTest {
         api.profiles[ent] = Profiles(ent, listOf(apiNode("a"), apiNode("b")), null)
         val r = repo()
         r.signIn()
@@ -117,10 +117,9 @@ class AppRepositoryTest {
         api.profiles[ent] = Profiles(ent, listOf(apiNode("a", "A renamed")), null)
         r.refresh()
         val st = r.state.value
-        assertEquals(listOf(NodeItem("a", "A renamed", false), NodeItem("b", "B", true)), st.nodes)
-        assertEquals("b", st.selectedNode)
-        expect("node_offline") { r.connect() }
-        expect("node_offline") { r.connect("b") }
+        assertEquals(listOf(NodeItem("a", "A renamed", false)), st.nodes)
+        assertEquals("a", st.selectedNode)
+        expect("no_node") { r.connect("b") }
         expect("no_node") { r.connect("zzz") }
         expect("no_node") { r.selectNode("zzz") }
         assertTrue(tunnel.requests.isEmpty())

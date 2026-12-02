@@ -42,16 +42,12 @@ impl Settings {
         self.enterprise.is_some() && self.username.is_some()
     }
 
-    /// Merges a fresh node list: order and content follow the server; nodes
-    /// it no longer lists stay, marked offline, so the user sees what went away.
+    /// Replaces the node list with the server's: order, content and
+    /// membership follow the server, so removed nodes disappear. Nodes keep
+    /// their id, so a renamed node stays selected. (`offline` only remains on
+    /// nodes cached by versions before 1.0.0, until the first refresh.)
     pub fn apply_profiles(&mut self, p: &Profiles) {
-        let mut nodes: Vec<CachedNode> = p.nodes.iter().map(cached).collect();
-        for old in &self.nodes {
-            if !nodes.iter().any(|n| n.id == old.id) {
-                nodes.push(CachedNode { offline: true, ..old.clone() });
-            }
-        }
-        self.nodes = nodes;
+        self.nodes = p.nodes.iter().map(cached).collect();
         if let Some(sel) = &self.selected_node {
             if !self.nodes.iter().any(|n| &n.id == sel) {
                 self.selected_node = None;
@@ -145,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_keeps_ids_and_marks_removed_nodes() {
+    fn refresh_keeps_ids_and_drops_removed_nodes() {
         let mut s = Settings::default();
         s.apply_profiles(&profiles(vec![node("a", "A"), node("b", "B")]));
         assert_eq!(s.selected_node.as_deref(), Some("a"));
@@ -154,13 +150,18 @@ mod tests {
         s.apply_profiles(&profiles(vec![node("a", "A"), node("b", "B2")]));
         assert_eq!(s.selected_node.as_deref(), Some("b"));
         assert_eq!(s.nodes[1].name, "B2");
-        // "a" removed: kept and marked offline, after the live ones.
+        // "a" removed: gone from the list.
         s.apply_profiles(&profiles(vec![node("b", "B2"), node("c", "C")]));
-        let ids: Vec<_> = s.nodes.iter().map(|n| (n.id.as_str(), n.offline)).collect();
-        assert_eq!(ids, vec![("b", false), ("c", false), ("a", true)]);
-        // A node that comes back is live again.
-        s.apply_profiles(&profiles(vec![node("a", "A")]));
-        assert!(!s.nodes.iter().find(|n| n.id == "a").unwrap().offline);
+        let ids: Vec<_> = s.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, vec!["b", "c"]);
+        // The selected node removed: the first remaining node is selected.
+        s.apply_profiles(&profiles(vec![node("c", "C")]));
+        assert_eq!(s.selected_node.as_deref(), Some("c"));
+        // Offline entries cached by older versions are dropped too.
+        s.nodes.push(CachedNode { offline: true, ..s.nodes[0].clone() });
+        s.nodes[1].id = "old".into();
+        s.apply_profiles(&profiles(vec![node("c", "C")]));
+        assert!(s.nodes.iter().all(|n| !n.offline) && s.nodes.len() == 1);
     }
 
     #[test]

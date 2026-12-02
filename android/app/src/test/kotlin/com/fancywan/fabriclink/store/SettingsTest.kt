@@ -4,7 +4,6 @@ import com.fancywan.fabriclink.api.Node
 import com.fancywan.fabriclink.api.Profiles
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +12,7 @@ class SettingsTest {
     private fun profiles(vararg n: Node) = Profiles("Acme0001", n.toList(), null)
 
     @Test
-    fun mergeKeepsIdsAndMarksRemovedNodes() {
+    fun refreshKeepsIdsAndDropsRemovedNodes() {
         var s = Settings().applyProfiles(profiles(node("a", "A"), node("b", "B")), 1)
         assertEquals("a", s.selectedNode)
         s = s.copy(selectedNode = "b")
@@ -21,12 +20,15 @@ class SettingsTest {
         s = s.applyProfiles(profiles(node("a", "A"), node("b", "B2")), 2)
         assertEquals("b", s.selectedNode)
         assertEquals("B2", s.nodes[1].name)
-        // "a" removed: kept and marked offline, after the live ones.
+        // "a" removed: gone from the list.
         s = s.applyProfiles(profiles(node("b", "B2"), node("c", "C")), 3)
-        assertEquals(listOf("b" to false, "c" to false, "a" to true), s.nodes.map { it.id to it.offline })
-        // A node that comes back is live again.
-        s = s.applyProfiles(profiles(node("a", "A")), 4)
-        assertFalse(s.nodes.first { it.id == "a" }.offline)
+        assertEquals(listOf("b", "c"), s.nodes.map { it.id })
+        // The selected node removed: the first remaining node is selected;
+        // offline entries cached by older versions are dropped too.
+        s = s.copy(nodes = s.nodes + s.nodes[0].copy(id = "old", offline = true))
+        s = s.applyProfiles(profiles(node("c", "C")), 4)
+        assertEquals(listOf("c" to false), s.nodes.map { it.id to it.offline })
+        assertEquals("c", s.selectedNode)
         assertEquals(4L, s.lastRefresh)
     }
 
