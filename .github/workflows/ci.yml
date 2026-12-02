@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, m4]
+    branches: [main, m4, m5]
   pull_request:
 
 permissions:
@@ -144,7 +144,7 @@ jobs:
       # Central each time; it rate-limits (429) heavy downloads.
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/m4' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/m4' && github.ref != 'refs/heads/m5' }}
       - name: Unit tests, debug APK and (unsigned) minified release APK
         run: |
           tasks=":app:testDebugUnitTest :app:assembleDebug :app:assembleRelease"
