@@ -29,6 +29,17 @@ class TunnelManager(
     private val ticker = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "fabriclink-stats").apply { isDaemon = true }
     }
+    private val checker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "fabriclink-takeover").apply { isDaemon = true }
+    }
+
+    /**
+     * Runs when a connected tunnel is lost, while the core's reconnection is
+     * paused (or before restarting it): an error ends the session instead,
+     * because another device of the same account took the node (nodes allow
+     * one client per account). Should return within about ten seconds.
+     */
+    @Volatile var takeOverCheck: ((node: Node, lostAt: Long) -> TunnelError?)? = null
 
     /** Starts a tunnel; a running one is stopped first. Returns an error when the request is invalid. */
     fun connect(req: ConnectRequest, host: TunnelHost): TunnelError? {
@@ -126,6 +137,7 @@ class TunnelManager(
                     s.engine = engine
                     s.coreConnected = false
                     s.reachedConnected = false
+                    s.checked = false
                     if (s.stopped) engine.stop()
                 }
                 val stats = ticker.scheduleWithFixedDelay({ tick(s, engine) }, statsIntervalMs, statsIntervalMs, TimeUnit.MILLISECONDS)
@@ -135,17 +147,26 @@ class TunnelManager(
                     EngineResult.Ended(true, e.message ?: e.toString())
                 }
                 stats.cancel(false)
-                val fatal = synchronized(lock) {
+                val (fatal, lostConnected) = synchronized(lock) {
                     s.engine = null
                     s.coreConnected = false
                     if (s.reachedConnected) attempt = 0
-                    s.fatal
+                    s.fatal to (s.reachedConnected && !s.checked)
                 }
                 engine.close()
+                val check = takeOverCheck
+                val takenOver = if (!s.stopped && fatal == null && result !is EngineResult.ConfigError && lostConnected && check != null) {
+                    update(s) {
+                        if (it.state == TunnelState.DISCONNECTING) it
+                        else it.copy(state = TunnelState.RECONNECTING, rxRate = 0, txRate = 0)
+                    }
+                    runCatching { check(s.req.node, clock()) }.getOrNull()
+                } else null
                 when {
                     s.stopped -> {}
                     result is EngineResult.ConfigError -> final = TunnelError("openvpn_options", result.message)
                     fatal != null -> final = fatal
+                    takenOver != null -> final = takenOver
                     else -> {
                         attempt++
                         val delay = backoff(attempt)
@@ -191,6 +212,9 @@ class TunnelManager(
         var coreConnected = false
         var reachedConnected = false
         var tunnelIp: String? = null
+        var checking = false
+        /** The take-over check ran for the current engine. */
+        var checked = false
         val rates = RateMeter()
 
         fun requestStop() {
@@ -213,15 +237,44 @@ class TunnelManager(
                     coreConnected = true
                     maybeConnectedLocked(this)
                 }
-                EventEffect.Reconnecting -> synchronized(lock) {
-                    coreConnected = false
-                    update(this) {
-                        if (it.state == TunnelState.DISCONNECTING) it
-                        else it.copy(state = TunnelState.RECONNECTING, error = null, rxRate = 0, txRate = 0)
+                EventEffect.Reconnecting -> {
+                    val check = takeOverCheck
+                    val e = synchronized(lock) {
+                        coreConnected = false
+                        update(this) {
+                            if (it.state == TunnelState.DISCONNECTING) it
+                            else it.copy(state = TunnelState.RECONNECTING, error = null, rxRate = 0, txRate = 0)
+                        }
+                        if (check != null && reachedConnected && !checking && !stopped) {
+                            checking = true
+                            checked = true
+                            engine
+                        } else null
                     }
+                    if (e != null && check != null) checkTakeOver(e, check)
                 }
                 is EventEffect.Fatal -> synchronized(lock) { if (this.fatal == null) this.fatal = effect.error }
                 EventEffect.None -> {}
+            }
+        }
+
+        /** Pauses the core's reconnection while asking whether another device took the node. */
+        private fun checkTakeOver(e: Engine, check: (Node, Long) -> TunnelError?) {
+            val lost = clock()
+            checker.execute {
+                e.pause("take-over check")
+                val err = runCatching { check(req.node, lost) }.getOrNull()
+                val stop = synchronized(lock) {
+                    checking = false
+                    if (err != null && !stopped && fatal == null) fatal = err
+                    err != null
+                }
+                if (stop) {
+                    logf(err!!.message)
+                    e.stop()
+                } else {
+                    e.resume()
+                }
             }
         }
 

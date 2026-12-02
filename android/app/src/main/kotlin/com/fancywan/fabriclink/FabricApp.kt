@@ -11,6 +11,7 @@ import com.fancywan.fabriclink.store.AesGcmCredentialStore
 import com.fancywan.fabriclink.store.SettingsStore
 import com.fancywan.fabriclink.tunnel.ConnectRequest
 import com.fancywan.fabriclink.tunnel.SavedConnection
+import com.fancywan.fabriclink.tunnel.TunnelError
 import com.fancywan.fabriclink.update.AndroidInstaller
 import com.fancywan.fabriclink.update.UpdateManifest
 import com.fancywan.fabriclink.update.Updater
@@ -20,6 +21,8 @@ import com.fancywan.fabriclink.vpn.VpnController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -59,6 +62,7 @@ class FabricApp : Application() {
                 credentials = AesGcmCredentialStore.android(app),
                 tunnel = tunnel,
                 defaultServer = BuildConfig.DEFAULT_SERVER,
+                otherDevice = ::otherDeviceOn,
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 io = Dispatchers.IO,
             )
@@ -81,17 +85,39 @@ class FabricApp : Application() {
                     } else null
                 },
                 http = UrlUsageHttp("FabricLink/${BuildConfig.VERSION_NAME} (android)"),
-                device = UsageReporter.Device(deviceName(), "android", Build.VERSION.RELEASE ?: "", BuildConfig.VERSION_NAME),
+                device = UsageReporter.Device(deviceName(), "android", Build.VERSION.RELEASE ?: "", BuildConfig.VERSION_NAME, androidId(app)),
                 credFile = File(app.filesDir, "usage-device.json"),
                 log = { Log.i("FabricLink", it) },
                 allowHttp = BuildConfig.DEBUG,
             )
+            usage = reporter
+            // Nodes allow one client per account: when another device of the
+            // account took the node over, stop instead of kicking it back.
+            VpnController.manager.takeOverCheck = { node, lostAt ->
+                reporter.tookOver(node.id, lostAt)?.let {
+                    TunnelError("in_use_elsewhere", "the account connected to this node from another device", it.name)
+                }
+            }
             Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fabriclink-usage").apply { isDaemon = true } }
                 .scheduleWithFixedDelay({
                     runCatching { if (reporter.step()) reporter.upload() }
                         .onFailure { Log.w("FabricLink", "usage: ${it.message}") }
                 }, 1, 1, TimeUnit.SECONDS)
         }
+
+        @Volatile private var usage: UsageReporter? = null
+        private val conflictScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** The name of another device of the account on [nodeId], asked for at most 3 s; null when none or unknown. */
+        private suspend fun otherDeviceOn(nodeId: String): String? {
+            val r = usage ?: return null
+            val q = conflictScope.async { runCatching { r.currentTarget()?.let { r.conflicts(it, nodeId).firstOrNull()?.name } }.getOrNull() }
+            return withTimeoutOrNull(3_000) { q.await() }
+        }
+
+        @Suppress("HardwareIds") // the fingerprint keeps a reinstall as the same device
+        private fun androidId(context: Context): String =
+            android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
 
         /** "Google Pixel 8" style name; the model alone when it already names the maker. */
         private fun deviceName(): String {

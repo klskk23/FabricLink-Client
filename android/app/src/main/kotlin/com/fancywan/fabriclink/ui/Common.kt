@@ -46,10 +46,10 @@ import com.fancywan.fabriclink.api.AppError
 import com.fancywan.fabriclink.tunnel.TunnelError
 
 /** An error as the UI shows it: a code for the localised sentence and the technical [message] behind "Details". */
-data class UiError(val code: String, val message: String, val retryAfterSeconds: Long? = null)
+data class UiError(val code: String, val message: String, val retryAfterSeconds: Long? = null, val detail: String? = null)
 
-fun AppError.ui() = UiError(code, message, retryAfterSeconds)
-fun TunnelError.ui() = UiError(code, message)
+fun AppError.ui() = UiError(code, message, retryAfterSeconds, detail)
+fun TunnelError.ui() = UiError(code, message, detail = detail)
 fun Throwable.ui(): UiError = when (this) {
     is AppError -> ui()
     else -> UiError("internal", toString())
@@ -61,6 +61,8 @@ fun describeError(res: Resources, e: UiError): String = when (e.code) {
         res.getString(R.string.err_source_blocked, maxOf(1L, (it + 59) / 60))
     } ?: res.getString(R.string.err_source_blocked_later)
     "profile_rejected" -> res.getString(R.string.err_profile_rejected, rejectedDirective(e.message))
+    "in_use_elsewhere" -> e.detail?.takeIf { it.isNotEmpty() }?.let { res.getString(R.string.err_in_use_elsewhere, it) }
+        ?: res.getString(R.string.err_in_use_elsewhere_generic)
     else -> errorString(e.code)?.let { res.getString(it) }
         ?: res.getString(R.string.err_unknown, e.message.ifEmpty { e.code })
 }

@@ -11,6 +11,11 @@ interface Engine {
     /** Asks the core to reconnect now (the underlying network changed). */
     fun reconnect()
 
+    /** Holds the core's reconnection until [resume] (or [stop]). */
+    fun pause(reason: String) {}
+
+    fun resume() {}
+
     /** Transport byte counters (in, out), or null when unavailable. */
     fun stats(): Pair<Long, Long>?
 

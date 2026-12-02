@@ -13,8 +13,8 @@ enum class TunnelState(val wire: String) {
 /** The node being connected (from the client API). */
 data class Node(val id: String, val name: String)
 
-/** An error with a stable code the app maps to a message. */
-data class TunnelError(val code: String, val message: String)
+/** An error with a stable code the app maps to a message; [detail] fills it in (a device name). */
+data class TunnelError(val code: String, val message: String, val detail: String? = null)
 
 /** What the app sends to connect. [toString] never includes the password. */
 data class ConnectRequest(

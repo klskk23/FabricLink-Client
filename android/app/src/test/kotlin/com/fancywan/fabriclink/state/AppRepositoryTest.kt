@@ -33,10 +33,12 @@ class AppRepositoryTest {
     private val file by lazy { File(tmp.root, "settings.json") }
     private val ent = "Acme0001"
     private val default = "https://api.example.com"
+    @Volatile private var otherDevice: String? = null
 
     private fun TestScope.repo(): AppRepository {
         val d = UnconfinedTestDispatcher(testScheduler)
-        return AppRepository(api, SettingsStore(file), creds, tunnel, default, CoroutineScope(backgroundScope.coroutineContext + d), d, clock = { 1_000_000L })
+        return AppRepository(api, SettingsStore(file), creds, tunnel, default, CoroutineScope(backgroundScope.coroutineContext + d), d, clock = { 1_000_000L },
+            otherDevice = { otherDevice })
     }
 
     private suspend fun expect(code: String, fn: suspend () -> Unit) {
@@ -127,6 +129,23 @@ class AppRepositoryTest {
         r.connect("a")
         assertEquals("a", r.state.value.selectedNode)
         assertEquals("a", SettingsStore(file).load().selectedNode)
+    }
+
+    @Test fun anotherDeviceOnTheNodeNeedsForce() = runTest {
+        api.profiles[ent] = Profiles(ent, listOf(apiNode("a")), null)
+        val r = repo()
+        r.signIn()
+        otherDevice = "Pixel 8"
+        try {
+            r.connect()
+            fail("expected in_use_elsewhere")
+        } catch (e: AppError) {
+            assertEquals("in_use_elsewhere", e.code)
+            assertEquals("Pixel 8", e.detail)
+        }
+        assertTrue(tunnel.requests.isEmpty())
+        r.connect(force = true)
+        assertEquals("a", tunnel.requests.single().node.id)
     }
 
     @Test fun connectUsesTheCachedConfigAndTheSavedPassword() = runTest {

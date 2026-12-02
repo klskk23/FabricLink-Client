@@ -229,4 +229,9 @@
     <string name="err_update_install">The update wasn’t installed.</string>
     <string name="err_update_storage">Couldn’t save the update on this device. Check the free storage and try again.</string>
     <string name="err_unknown">Something went wrong: %s</string>
+    <string name="conflict_title">This account is connected to this node on %1$s</string>
+    <string name="conflict_other_device">another device</string>
+    <string name="conflict_connect_anyway">Connect anyway</string>
+    <string name="err_in_use_elsewhere">This account connected to this node on %1$s; this device was disconnected.</string>
+    <string name="err_in_use_elsewhere_generic">This account connected to this node on another device; this device was disconnected.</string>
 </resources>

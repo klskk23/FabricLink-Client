@@ -75,7 +75,8 @@ interface AppModel {
     suspend fun selectNode(id: String)
 
     /** Connects [nodeId] (default: the selected node). The VPN consent must have been given. */
-    suspend fun connect(nodeId: String? = null)
+    /** Unless [force], fails with in_use_elsewhere when another device of the account is on the node. */
+    suspend fun connect(nodeId: String? = null, force: Boolean = false)
     suspend fun disconnect()
     suspend fun updatePassword(password: String)
     suspend fun switchAccount(username: String, password: String)
@@ -99,6 +100,8 @@ class AppRepository(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Another device of the account connected to a node (by id), or null. */
+    private val otherDevice: suspend (nodeId: String) -> String? = { null },
 ) : AppModel {
     companion object {
         const val REFRESH_EVERY_MS = 30 * 60 * 1000L
@@ -246,7 +249,7 @@ class AppRepository(
         if (s.selectedNode != id) commit(s.copy(selectedNode = id))
     }
 
-    override suspend fun connect(nodeId: String?) {
+    override suspend fun connect(nodeId: String?, force: Boolean) {
         val req = lock.withLock {
             val (ent, user) = requireAccount()
             val s = settings
@@ -256,6 +259,11 @@ class AppRepository(
             if (s.selectedNode != id) commit(s.copy(selectedNode = id))
             val password = onIo { credentials.load(ent, user) }
             ConnectRequest(node.config, user, password, Node(node.id, node.name))
+        }
+        if (!force) {
+            otherDevice(req.node.id)?.let {
+                throw AppError("in_use_elsewhere", "the account is connected to this node on another device", detail = it)
+            }
         }
         tunnel.connect(req)?.let { throw AppError(it.code, it.message) }
     }

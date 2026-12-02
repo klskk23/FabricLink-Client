@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -99,6 +100,8 @@ private fun StatusCard(model: AppModel, vpn: VpnPreparer, state: AppState) {
     var pending by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<UiError?>(null) }
     var askPassword by remember { mutableStateOf(false) }
+    // Another device of the account is on the node: (node id, device name).
+    var conflict by remember { mutableStateOf<Pair<String?, String>?>(null) }
 
     // A new state replaces the error of the last action.
     LaunchedEffect(st.state) {
@@ -120,9 +123,29 @@ private fun StatusCard(model: AppModel, vpn: VpnPreparer, state: AppState) {
         }
     }
 
-    suspend fun connectNow(id: String?) {
+    suspend fun connectNow(id: String?, force: Boolean = false) {
         if (!vpn.prepare()) throw AppError("vpn_permission", "the VPN permission was not granted")
-        model.connect(id)
+        try {
+            model.connect(id, force)
+        } catch (e: AppError) {
+            if (e.code != "in_use_elsewhere") throw e
+            conflict = id to e.detail.orEmpty()
+        }
+    }
+
+    conflict?.let { (id, device) ->
+        AlertDialog(
+            onDismissRequest = { conflict = null },
+            modifier = Modifier.testTag("conflict-dialog"),
+            title = { Text(stringResource(R.string.conflict_title, device.ifEmpty { stringResource(R.string.conflict_other_device) })) },
+            confirmButton = {
+                TextButton(onClick = {
+                    conflict = null
+                    act { connectNow(id, force = true) }
+                }, modifier = Modifier.testTag("connect-anyway")) { Text(stringResource(R.string.conflict_connect_anyway)) }
+            },
+            dismissButton = { TextButton(onClick = { conflict = null }) { Text(stringResource(R.string.common_cancel)) } },
+        )
     }
 
     val extra = LocalExtraColors.current

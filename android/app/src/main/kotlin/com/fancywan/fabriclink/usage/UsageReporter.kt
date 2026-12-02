@@ -8,6 +8,7 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.OffsetDateTime
 
 /**
  * Reports VPN usage to the FabricLink server for enterprises that ask for it
@@ -30,7 +31,11 @@ class UsageReporter(
     private val allowHttp: Boolean = false,
 ) {
     data class Target(val server: String, val enterprise: String, val username: String)
-    data class Device(val name: String, val platform: String, val osVersion: String, val clientVersion: String)
+    /** [systemId] (ANDROID_ID) makes a reinstall register as the same device; it is only sent hashed. */
+    data class Device(val name: String, val platform: String, val osVersion: String, val clientVersion: String, val systemId: String = "")
+
+    /** Another device of the same account on a node; [startedAt] in epoch ms. */
+    data class Conflict(val name: String, val platform: String, val startedAt: Long)
 
     private class Event(val t: Long, val k: String, val s: String, val node: String? = null, val ip: String? = null, val u: String? = null)
     private class Minute(val s: String, val t: Long, val m: LongArray)
@@ -190,10 +195,12 @@ class UsageReporter(
         val all = load()
         val k = credKey(t)
         all.optJSONObject(k)?.let { return it.getString("device") to it.getString("token") }
-        val (code, raw) = http.post("${t.server}/client/v1/devices", null, JSONObject()
+        val reg = JSONObject()
             .put("enterprise", t.enterprise).put("username", t.username).put("name", device.name)
             .put("platform", device.platform).put("os_version", device.osVersion)
-            .put("client_version", device.clientVersion).toString())
+            .put("client_version", device.clientVersion)
+        fingerprint(device.systemId, t)?.let { reg.put("fingerprint", it) }
+        val (code, raw) = http.post("${t.server}/client/v1/devices", null, reg.toString())
         if (code == 403) return null
         if (code != 201) throw IllegalStateException("register: HTTP $code")
         val o = JSONObject(raw)
@@ -202,6 +209,54 @@ class UsageReporter(
         all.put(k, JSONObject().put("device", id).put("token", token))
         save(all)
         return id to token
+    }
+
+    /** Where reports go now, or null when this enterprise does not take them. */
+    fun currentTarget(): Target? = target()?.takeIf { valid(it) }
+
+    /**
+     * The other devices of [t]'s account connected to [node] now (nodes allow
+     * one client per account). Blocking; empty when reporting is off.
+     */
+    fun conflicts(t: Target, node: String): List<Conflict> {
+        if (!valid(t) || node.isEmpty()) return emptyList()
+        val creds = credentials(t) ?: return emptyList()
+        val (code, raw) = http.post("${t.server}/client/v1/conflicts", creds.second,
+            JSONObject().put("device", creds.first).put("node", node).put("username", t.username).toString())
+        if (code == 404 || code == 401) {
+            forget(t)
+            throw IllegalStateException("device no longer known (HTTP $code)")
+        }
+        if (code != 200) return emptyList()
+        val list = JSONObject(raw).optJSONArray("devices") ?: return emptyList()
+        return (0 until list.length()).map { i ->
+            val o = list.getJSONObject(i)
+            val at = runCatching { OffsetDateTime.parse(o.optString("started_at")).toInstant().toEpochMilli() }.getOrDefault(0L)
+            Conflict(o.optString("name"), o.optString("platform"), at)
+        }
+    }
+
+    /**
+     * The device that connected to [node] as this account around [lostAt]
+     * (when the tunnel was lost), or null. Polls for up to ~6 s: a device
+     * that just connected reports so ~3 s after it is up.
+     */
+    fun tookOver(node: String, lostAt: Long, sleep: (Long) -> Unit = Thread::sleep): Conflict? {
+        val t = currentTarget() ?: return null
+        if (isOff) return null
+        val start = clock()
+        for (at in KICK_POLLS_MS) {
+            val wait = at - (clock() - start)
+            if (wait > 0) sleep(wait)
+            val list = try {
+                conflicts(t, node)
+            } catch (e: Exception) {
+                log("usage: take-over check: ${e.message}")
+                continue
+            }
+            list.firstOrNull { it.startedAt > lostAt - 2 * 60_000 }?.let { return it }
+        }
+        return null
     }
 
     private fun forget(t: Target) {
@@ -229,6 +284,7 @@ class UsageReporter(
         const val UPLOAD_EVERY_MS = 5 * 60_000L
         const val EVENT_DELAY_MS = 3_000L
         const val MAX_QUEUE = 24 * 60
+        val KICK_POLLS_MS = longArrayOf(0, 3_000, 6_000)
         private const val MAX_EVENTS = 200
         private const val MAX_PER_UPLOAD = 26 * 60
 
@@ -236,9 +292,17 @@ class UsageReporter(
 
         private fun newKey(): String = ByteArray(8).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
+        /** One device per server, enterprise and VPN account. */
         private fun credKey(t: Target): String =
-            MessageDigest.getInstance("SHA-256").digest("${t.server}\u0000${t.enterprise}".toByteArray())
+            MessageDigest.getInstance("SHA-256").digest("${t.server}\u0000${t.enterprise}\u0000${t.username}".toByteArray())
                 .take(16).joinToString("") { "%02x".format(it) }
+
+        /** SHA-256 of the system id, server, enterprise and VPN username, each followed by a newline (same as the desktop). */
+        fun fingerprint(systemId: String, t: Target): String? {
+            if (systemId.isEmpty()) return null
+            return MessageDigest.getInstance("SHA-256").digest("$systemId\n${t.server}\n${t.enterprise}\n${t.username}\n".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
     }
 }
 

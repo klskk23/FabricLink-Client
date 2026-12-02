@@ -224,4 +224,9 @@
     <string name="err_update_install">更新未安装。</string>
     <string name="err_update_storage">无法在本机保存更新文件。请检查剩余存储空间后重试。</string>
     <string name="err_unknown">程序出现错误：%s</string>
+    <string name="conflict_title">此账号已在 %1$s 上连接该节点</string>
+    <string name="conflict_other_device">其他设备</string>
+    <string name="conflict_connect_anyway">仍然连接</string>
+    <string name="err_in_use_elsewhere">此账号已在 %1$s 上连接该节点，本机已断开。</string>
+    <string name="err_in_use_elsewhere_generic">此账号已在其他设备上连接该节点，本机已断开。</string>
 </resources>

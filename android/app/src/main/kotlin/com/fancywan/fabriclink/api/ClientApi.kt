@@ -14,7 +14,8 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** An error for the UI: a stable [code] (localised) and English detail. */
-class AppError(val code: String, override val message: String, val retryAfterSeconds: Long? = null) : Exception(message)
+/** [detail] fills in the message (in_use_elsewhere: the other device's name). */
+class AppError(val code: String, override val message: String, val retryAfterSeconds: Long? = null, val detail: String? = null) : Exception(message)
 
 data class Node(val id: String, val name: String, val type: String, val config: String, val updatedAt: String)
 

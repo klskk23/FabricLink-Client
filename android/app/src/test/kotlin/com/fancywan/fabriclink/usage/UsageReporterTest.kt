@@ -17,6 +17,8 @@ class UsageReporterTest {
         var reportCode = 204
         var registerCode = 201
         var registrations = 0
+        val regBodies = ArrayList<JSONObject>()
+        var conflicts = "[]"
         val reports = ArrayList<JSONObject>()
         override fun post(url: String, token: String?, json: String): Pair<Int, String> {
             if (down) throw java.io.IOException("unreachable")
@@ -24,9 +26,11 @@ class UsageReporterTest {
                 url.endsWith("/client/v1/devices") -> {
                     if (registerCode != 201) return registerCode to ""
                     registrations++
+                    regBodies += JSONObject(json)
                     201 to """{"device":"0123456789abcdef","token":"tok"}"""
                 }
                 token != "tok" -> 401 to ""
+                url.endsWith("/client/v1/conflicts") -> 200 to """{"devices":$conflicts}"""
                 reportCode != 204 -> reportCode to ""
                 else -> { reports += JSONObject(json); 204 to "" }
             }
@@ -38,7 +42,7 @@ class UsageReporterTest {
         var now = 1_796_000_030_000L // 30 s past a minute
         val reporter = UsageReporter(
             status = { st }, target = { target }, http = server,
-            device = UsageReporter.Device("Pixel 8", "android", "15", "1.0.0"),
+            device = UsageReporter.Device("Pixel 8", "android", "15", "1.0.0", "a1b2c3d4e5f60718"),
             credFile = Files.createTempDirectory("usage").resolve("dev.json").toFile(),
             clock = { now },
         )
@@ -153,5 +157,37 @@ class UsageReporterTest {
             s.reporter.step()
         }
         assertEquals(UsageReporter.MAX_QUEUE, s.reporter.queuedMinutes)
+    }
+
+    @Test fun fingerprintAndOneDevicePerAccount() {
+        val server = FakeServer()
+        val sim = Sim(server)
+        val alice = sim.target!!
+        assertTrue(sim.reporter.conflicts(alice, "node-1").isEmpty())
+        assertEquals(UsageReporter.fingerprint("a1b2c3d4e5f60718", alice), server.regBodies[0].getString("fingerprint"))
+        assertEquals(64, server.regBodies[0].getString("fingerprint").length)
+        sim.reporter.conflicts(alice, "node-1")
+        assertEquals(1, server.registrations)
+        val bob = alice.copy(username = "bob")
+        sim.reporter.conflicts(bob, "node-1")
+        assertEquals(2, server.registrations)
+        assertTrue(server.regBodies[1].getString("fingerprint") != server.regBodies[0].getString("fingerprint"))
+        assertNull(UsageReporter.fingerprint("", alice))
+    }
+
+    @Test fun tookOverOnlyByARecentConnection() {
+        val server = FakeServer()
+        val sim = Sim(server)
+        val lost = 1_796_000_000_000L
+        val noSleep: (Long) -> Unit = {}
+        assertNull(sim.reporter.tookOver("node-1", lost, noSleep))
+        val old = java.time.Instant.ofEpochMilli(lost - 3_600_000).toString()
+        server.conflicts = """[{"name":"OLD-PC","platform":"windows","started_at":"$old"}]"""
+        assertNull(sim.reporter.tookOver("node-1", lost, noSleep))
+        val recent = java.time.Instant.ofEpochMilli(lost + 2_000).toString()
+        server.conflicts = """[{"name":"MacBook","platform":"macos","started_at":"$recent"}]"""
+        assertEquals("MacBook", sim.reporter.tookOver("node-1", lost, noSleep)?.name)
+        sim.target = null
+        assertNull(sim.reporter.tookOver("node-1", lost, noSleep))
     }
 }

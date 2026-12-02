@@ -18,12 +18,16 @@ class TunnelManagerTest {
         @Volatile var stopped = false
         @Volatile var closed = false
         @Volatile var reconnects = 0
+        @Volatile var paused = 0
+        @Volatile var resumed = 0
         @Volatile var rx = 0L
         @Volatile var tx = 0L
 
         override fun run(): EngineResult = ended.take()
         override fun stop() { stopped = true; ended.offer(EngineResult.Ended(false, "")) }
         override fun reconnect() { reconnects++ }
+        override fun pause(reason: String) { paused++ }
+        override fun resume() { resumed++ }
         override fun stats() = rx to tx
         override fun close() { closed = true }
         fun end(r: EngineResult) = ended.offer(r)
@@ -185,6 +189,51 @@ class TunnelManagerTest {
         val e = host.engine(0)
         m.underlyingNetworkChanged()
         assertEquals(1, e.reconnects)
+    }
+
+    @Test fun takenOverWhileReconnectingEndsTheSession() {
+        val nodes = CopyOnWriteArrayList<Node>()
+        m.takeOverCheck = { node, _ -> nodes += node; TunnelError("in_use_elsewhere", "taken over", "Pixel 8") }
+        m.connect(req, host)
+        val e = host.engine(0)
+        e.event("RECONNECTING") // before ever connecting: no check
+        e.event("CONNECTED")
+        await { state() == TunnelState.CONNECTED }
+        e.event("RECONNECTING")
+        await { state() == TunnelState.FAILED }
+        val err = m.status.value.error
+        assertEquals("in_use_elsewhere", err?.code)
+        assertEquals("Pixel 8", err?.detail)
+        assertEquals(listOf(req.node), nodes.toList())
+        assertEquals(1, e.paused)
+        assertEquals(0, e.resumed)
+        assertTrue(e.stopped)
+        assertEquals(1, host.engines.size)
+    }
+
+    @Test fun notTakenOverResumesTheCore() {
+        m.takeOverCheck = { _, _ -> null }
+        m.connect(req, host)
+        val e = host.engine(0)
+        e.event("CONNECTED")
+        e.event("RECONNECTING")
+        await { e.resumed == 1 }
+        assertEquals(1, e.paused)
+        e.event("CONNECTED")
+        assertEquals(TunnelState.CONNECTED, state())
+        assertTrue(!e.stopped)
+    }
+
+    @Test fun takenOverWhenTheCoreEndsIsNotRestarted() {
+        m.takeOverCheck = { _, _ -> TunnelError("in_use_elsewhere", "taken over", "OLD-PC") }
+        m.connect(req, host)
+        val e = host.engine(0)
+        e.event("CONNECTED")
+        await { state() == TunnelState.CONNECTED }
+        e.end(EngineResult.Ended(false, "server closed"))
+        await { state() == TunnelState.FAILED }
+        assertEquals("in_use_elsewhere", m.status.value.error?.code)
+        assertEquals(1, host.engines.size)
     }
 
     @Test fun passwordNeverLogged() {

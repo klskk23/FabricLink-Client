@@ -61,8 +61,11 @@ class AppUiTest {
 
     @After fun stop() = scope.cancel()
 
+    @Volatile private var otherDevice: String? = null
+
     private fun repo() = AppRepository(
         api, SettingsStore(File(tmp.root, "settings.json")), creds, tunnel, "https://api.example.com", scope, Dispatchers.Unconfined,
+        otherDevice = { otherDevice },
     )
 
     private fun show(signedIn: Boolean): AppRepository {
@@ -141,6 +144,27 @@ class AppUiTest {
         compose.onNodeWithText("The VPN permission wasn’t granted.").assertIsDisplayed()
         compose.waitForIdle()
         assertTrue(tunnel.requests.isEmpty())
+    }
+
+    @Test fun anotherDeviceOnTheNodeAsksBeforeConnecting() {
+        show(signedIn = true)
+        otherDevice = "Pixel 8"
+        primary("Connect").performClick()
+        compose.onNodeWithText("This account is connected to this node on Pixel 8").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(tunnel.requests.isEmpty())
+        primary("Connect").performClick()
+        compose.onNodeWithTag("connect-anyway").performClick()
+        compose.waitForIdle()
+        assertEquals(1, tunnel.requests.size)
+    }
+
+    @Test fun takenOverShowsTheOtherDevice() {
+        show(signedIn = true)
+        primary("Connect").performClick()
+        tunnel.set(TunnelState.FAILED, TunnelError("in_use_elsewhere", "taken over", "MacBook"))
+        compose.onNodeWithText("This account connected to this node on MacBook; this device was disconnected.").assertIsDisplayed()
     }
 
     @Test fun authFailedOffersToReenterThePasswordAndRetries() {

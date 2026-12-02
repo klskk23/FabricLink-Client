@@ -56,6 +56,10 @@ class OpenVpnEngine(
 
     @Synchronized override fun reconnect() { if (!closed) client.reconnect(0) }
 
+    @Synchronized override fun pause(reason: String) { if (!closed) client.pause(reason) }
+
+    @Synchronized override fun resume() { if (!closed) client.resume() }
+
     @Synchronized override fun stats(): Pair<Long, Long>? {
         if (closed) return null
         val s = client.transport_stats()
