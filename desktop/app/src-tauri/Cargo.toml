@@ -1,6 +1,6 @@
 [package]
 name = "fabriclink"
-version = "1.0.0"
+version = "1.0.1"
 description = "FabricLink desktop client"
 edition = "2024"
 publish = false

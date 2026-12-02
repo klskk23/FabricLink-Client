@@ -70,6 +70,10 @@ Your password is stored in the system keychain (Windows Credential Manager, macO
 - **Connect automatically**:
   - on a computer, turn on **Connect automatically after login** in Settings;
   - on Android, open **Always-on VPN** in Settings and turn on **Always-on VPN** for FabricLink in the system settings.
+- **One device per account on a node**: a node lets one VPN account connect from one device at a time; the device that connects last pushes the other one off.
+  - If the account is already connected to the node on another device, **Connect** first asks "This account is connected to this node on <device>". **Connect anyway** disconnects the other device.
+  - If another device pushes this one off, FabricLink shows "This account connected to this node on <device>; this device was disconnected" and does not reconnect, so the two devices don't keep pushing each other off.
+  - Both messages need usage statistics to be on for your company (see section 9).
 - **Switch account**: Settings → Account → Switch account. Your enterprise code and nodes stay the same; only the VPN username and password change.
 - **Sign out of the enterprise**: Settings → Sign out of enterprise. You return to the enterprise-code page, and the saved password is deleted.
 - **Language and dark mode**: both follow your system settings.
@@ -92,6 +96,7 @@ Each result shows whether it went **via the VPN tunnel** or **via the local netw
 | "The server rejected the username or password" | Go to Settings → Account → Switch account and enter the password again. FabricLink does not keep retrying a wrong password. |
 | "The server's certificate isn't trusted" | Check that the computer's date and time are correct. Turn off any system proxy, traffic inspector, or security software that inspects HTTPS, then try again. |
 | Connected, but internal addresses don't work | Disconnect and connect again. If that doesn't help, run a DNS lookup and a ping to the address on the Diagnostics page, and send screenshots to your IT team. |
+| "This account is connected to this node on <device>" | The same account is using this node on another device. Choose another node, or disconnect on that device first; **Connect anyway** disconnects that device. |
 | Reconnecting right after a disconnect is slow | It can take about 40 seconds. This is normal. |
 
 ## 7. Collecting logs
@@ -121,7 +126,10 @@ If your company turns on usage statistics, FabricLink reports the following to t
 - enterprise code and VPN username;
 - device name (computer name or phone model), operating system and version, FabricLink version;
 - start and end time of each connection, the node, and the tunnel IP;
-- upload and download traffic and peak rates per minute.
+- upload and download traffic and peak rates per minute;
+- a hash of the system identifier (Windows MachineGuid, Mac hardware UUID, Android ANDROID_ID) together with the server address, enterprise code and VPN username. The identifier itself is never sent.
+
+The same computer or phone with the same VPN account stays one device in the admin console, even after FabricLink is uninstalled and reinstalled; another VPN account counts as another device.
 
 FabricLink never reports which sites or addresses you visit, or any content. The server records your public IP address when a report arrives. Your company decides whether statistics are on in the FabricLink admin console.
 
