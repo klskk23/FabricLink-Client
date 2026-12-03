@@ -305,7 +305,7 @@ components:
           description: Computer name or phone model.
         platform:
           type: string
-          enum: [windows, macos, android, linux]
+          enum: [windows, macos, android, ios, linux]
         os_version:
           type: string
           maxLength: 50
