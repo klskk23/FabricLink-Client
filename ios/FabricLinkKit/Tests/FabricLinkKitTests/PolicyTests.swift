@@ -105,3 +105,13 @@ final class SharedTests: XCTestCase {
         XCTAssertEqual(ClientAPI.errorFor(status: 429, body: Data(), retryAfter: " 1800").retryAfterSeconds, 1800)
     }
 }
+
+final class ErrorBridgeTests: XCTestCase {
+    func testTunnelErrorCrossesAsNSError() {
+        let e = TunnelError("in_use_elsewhere", "taken over", detail: "Pixel 8")
+        XCTAssertEqual(TunnelError(nsError: e.nsError), e)
+        XCTAssertEqual(TunnelError(nsError: TunnelError("auth_failed", "x").nsError)?.detail, nil)
+        XCTAssertNil(TunnelError(nsError: NSError(domain: "NEVPNConnectionErrorDomain", code: 1)))
+        XCTAssertNil(TunnelError(nsError: nil))
+    }
+}

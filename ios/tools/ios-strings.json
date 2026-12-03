@@ -1,0 +1,12 @@
+{
+  "en": {
+    "settings_auto_connect": "Connect automatically",
+    "err_vpn_permission": "The VPN configuration wasn’t allowed.",
+    "status_waiting": "Waiting for the network…"
+  },
+  "zh-Hans": {
+    "settings_auto_connect": "自动连接",
+    "err_vpn_permission": "未允许添加 VPN 配置。",
+    "status_waiting": "正在等待网络…"
+  }
+}

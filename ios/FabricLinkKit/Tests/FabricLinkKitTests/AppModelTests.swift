@@ -318,6 +318,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(SettingsStore(url: file).load().autoConnect)
     }
 
+    func testAPermanentFailureTurnsAutoConnectOff() async throws {
+        api.set(ent, profiles(ent, [apiNode("a")]))
+        let m = model()
+        try await signIn(m)
+        try await m.setAutoConnect(true)
+        try await m.connect()
+        tunnel.set(.failed, error: TunnelError("connection_lost", "x"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(m.state.autoConnect)
+        tunnel.set(.failed, error: TunnelError("auth_failed", "x"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(m.state.autoConnect)
+        XCTAssertFalse(tunnel.autoConnect)
+    }
+
     func testAutoRefreshAtStartAndPeriodically() async throws {
         api.set(ent, profiles(ent, [apiNode("a")]))
         let m = model()

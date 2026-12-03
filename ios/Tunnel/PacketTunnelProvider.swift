@@ -19,11 +19,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
               let cfg = TunnelConfig(providerConfiguration: proto.providerConfiguration) else {
-            completionHandler(TunnelError("invalid_request", "missing tunnel configuration"))
+            completionHandler(TunnelError("invalid_request", "missing tunnel configuration").nsError)
             return
         }
         guard let password = Keychain(accessGroup: AppInfo.keychainGroup).get(cfg.passwordAccount) else {
-            completionHandler(TunnelError("invalid_request", "missing credentials"))
+            completionHandler(TunnelError("no_credentials", "no saved password").nsError)
             return
         }
         lock.withLock { startCompletion = completionHandler }
@@ -34,7 +34,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         if let e = supervisor.connect(req, factory: { [unowned self] r, l in
             OpenVPNEngine(req: r, listener: l, provider: self, bridge: bridge, guiVersion: version)
         }) {
-            finishStart(e)
+            finishStart(e.nsError)
             return
         }
         pathMonitor.pathUpdateHandler = { [weak self] path in self?.pathChanged(path) }
@@ -67,10 +67,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .connected:
             finishStart(nil)
         case .failed:
-            let e = st.error ?? TunnelError("openvpn_error", "connection failed")
+            let e = (st.error ?? TunnelError("openvpn_error", "connection failed")).nsError
             if !finishStart(e) { cancelTunnelWithError(e) }
         case .idle:
-            finishStart(TunnelError("not_connected", "disconnected"))
+            finishStart(TunnelError("not_connected", "disconnected").nsError)
         case .reconnecting:
             reasserting = true
         default:

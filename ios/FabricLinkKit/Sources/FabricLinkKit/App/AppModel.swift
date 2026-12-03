@@ -126,8 +126,15 @@ public final class AppModel: ObservableObject {
             sampler = nil
             samples = []
         }
+        // Automatic connection would retry a failure that retrying cannot fix.
+        if tunnel.status.state == .failed, settings.autoConnect,
+           let code = tunnel.status.error?.code, Self.permanentFailures.contains(code) {
+            Task { try? await self.setAutoConnect(false) }
+        }
         publish()
     }
+
+    static let permanentFailures: Set<String> = ["auth_failed", "unsupported_auth", "in_use_elsewhere", "profile_rejected", "openvpn_options", "no_credentials"]
 
     private func serverOf(_ s: Settings) -> String { s.server ?? defaultServer }
 

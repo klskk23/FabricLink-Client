@@ -2,87 +2,234 @@ import FabricLinkKit
 import Foundation
 import NetworkExtension
 
-/// Owns the app's VPN configuration and follows the extension's status.
+/// The system VPN configuration (NETunnelProviderManager) and the running
+/// extension, as TunnelControl for the app model. The status combines the
+/// system's connection status with the extension's own (polled once a
+/// second while it runs); a failure is read back from the last disconnect error.
 @MainActor
-final class VPNController: ObservableObject {
-    @Published private(set) var status = TunnelStatus()
-    @Published private(set) var system: NEVPNStatus = .invalid
-    @Published private(set) var logs: [LogBuffer.Entry] = []
-    @Published var error: String?
+final class VPNController: TunnelControl {
+    static let providerBundle = "com.fancywan.fabriclink.tunnel"
+
+    private(set) var status = TunnelStatus() {
+        didSet { if status != oldValue { onStatus?(status) } }
+    }
+    var onStatus: ((TunnelStatus) -> Void)?
 
     private var manager: NETunnelProviderManager?
-    private var timer: Timer?
     private var observer: NSObjectProtocol?
-    private let keychain = Keychain(accessGroup: AppInfo.keychainGroup)
-    static let passwordAccount = "vpn-password"
+    private var poller: Timer?
+    private var lastSystem: NEVPNStatus = .invalid
+    /// The user asked to stop: the disconnect is not a failure.
+    private var stopping = false
+    /// The extension's last status of this session.
+    private var provider: TunnelStatus?
+    /// The failure that ended the last session (until the next connect).
+    private var failure: TunnelError?
+    private var failedNode: Node?
 
     init() {
-        Task { await load() }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            MainActor.assumeIsolated { self?.systemChanged() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
+        poller = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
         }
+        Task { await load() }
     }
 
     private func load() async {
         let all = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
-        manager = all.first
-        refresh()
+        manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.providerBundle }
+        systemChanged()
     }
 
-    private func refresh() {
-        system = manager?.connection.status ?? .invalid
-    }
+    private var system: NEVPNStatus { manager?.connection.status ?? .invalid }
+    private var session: NETunnelProviderSession? { manager?.connection as? NETunnelProviderSession }
 
-    func connect(profile: String, node: Node, username: String, password: String) async {
-        error = nil
-        do {
-            try keychain.set(password, for: Self.passwordAccount)
-            let m = manager ?? NETunnelProviderManager()
-            let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = "com.fancywan.fabriclink.tunnel"
-            proto.serverAddress = node.name
-            proto.providerConfiguration = try TunnelConfig(profile: profile, node: node, username: username,
-                                                           passwordAccount: Self.passwordAccount).providerConfiguration()
-            m.protocolConfiguration = proto
-            m.localizedDescription = "FabricLink"
-            m.isEnabled = true
-            try await m.saveToPreferences()
-            try await m.loadFromPreferences()
-            manager = m
-            logs = []
-            try m.connection.startVPNTunnel()
-        } catch {
-            self.error = "\(error)"
+    private func systemChanged() {
+        let now = system
+        let was = lastSystem
+        lastSystem = now
+        let active: [NEVPNStatus] = [.connecting, .connected, .reasserting, .disconnecting]
+        if (now == .disconnected || now == .invalid) && active.contains(was) {
+            if !stopping { readFailure() }
+            stopping = false
+            provider = nil
         }
-        refresh()
+        recompute()
+        poll()
     }
 
-    func disconnect() {
-        manager?.connection.stopVPNTunnel()
+    /// Why the extension stopped, when it stopped with a FabricLink error.
+    private func readFailure() {
+        guard let c = manager?.connection else { return }
+        c.fetchLastDisconnectError { [weak self] error in
+            let e = TunnelError(nsError: error)
+            Task { @MainActor in
+                guard let self, let e else { return }
+                self.failure = e
+                self.recompute()
+            }
+        }
+        failedNode = provider?.node ?? configuredNode
+    }
+
+    private var configuredNode: Node? {
+        TunnelConfig(providerConfiguration: (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration)?.node
+    }
+
+    private func recompute() {
+        var st: TunnelStatus
+        switch system {
+        case .connecting:
+            st = provider ?? TunnelStatus(state: .connecting, node: configuredNode)
+            if st.state == .idle { st.state = .connecting }
+        case .connected:
+            st = provider ?? TunnelStatus(state: .connected, node: configuredNode)
+        case .reasserting:
+            st = provider ?? TunnelStatus(state: .reconnecting, node: configuredNode)
+            st.state = .reconnecting
+        case .disconnecting:
+            st = provider ?? TunnelStatus(node: configuredNode)
+            st.state = .disconnecting
+            st.rxRate = 0
+            st.txRate = 0
+        default:
+            if let f = failure {
+                st = TunnelStatus(state: .failed, node: failedNode)
+                st.error = f
+            } else {
+                st = TunnelStatus()
+            }
+        }
+        if st.state != status.state || st.since == 0 { st.since = st.state == status.state ? status.since : nowMillis() }
+        status = st
     }
 
     private func poll() {
-        refresh()
-        guard let session = manager?.connection as? NETunnelProviderSession,
-              system != .invalid, system != .disconnected else { return }
-        send(session, .status) { [weak self] data in
-            guard let data, let st = try? JSONDecoder().decode(TunnelStatus.self, from: data) else { return }
-            self?.status = st
-        }
-        send(session, .logs(after: logs.last?.seq ?? 0)) { [weak self] data in
-            guard let self, let data, let l = try? JSONDecoder().decode(ProviderLogs.self, from: data) else { return }
-            self.logs.append(contentsOf: l.entries)
-            if self.logs.count > 300 { self.logs.removeFirst(self.logs.count - 300) }
+        guard let session, [.connecting, .connected, .reasserting, .disconnecting].contains(system),
+              let msg = try? JSONEncoder().encode(ProviderRequest.status) else { return }
+        try? session.sendProviderMessage(msg) { [weak self] data in
+            let st = data.flatMap { try? JSONDecoder().decode(TunnelStatus.self, from: $0) }
+            Task { @MainActor in
+                guard let self, let st else { return }
+                self.provider = st
+                self.recompute()
+            }
         }
     }
 
-    private func send(_ s: NETunnelProviderSession, _ r: ProviderRequest, _ done: @escaping @MainActor (Data?) -> Void) {
-        guard let msg = try? JSONEncoder().encode(r) else { return }
-        try? s.sendProviderMessage(msg) { data in
-            Task { @MainActor in done(data) }
+    /// Sends a request to the running extension; nil when it is not running.
+    func request(_ r: ProviderRequest) async -> Data? {
+        guard let session, system != .invalid, system != .disconnected, let msg = try? JSONEncoder().encode(r) else { return nil }
+        return await withCheckedContinuation { cont in
+            do {
+                try session.sendProviderMessage(msg) { cont.resume(returning: $0) }
+            } catch {
+                cont.resume(returning: nil)
+            }
         }
+    }
+
+    // MARK: TunnelControl
+
+    private func configure(_ m: NETunnelProviderManager, _ config: TunnelConfig) throws {
+        let proto = (m.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = Self.providerBundle
+        proto.serverAddress = config.node.name
+        proto.providerConfiguration = try config.providerConfiguration()
+        proto.disconnectOnSleep = false
+        m.protocolConfiguration = proto
+        m.localizedDescription = "FabricLink"
+        m.isEnabled = true
+    }
+
+    private func setOnDemand(_ m: NETunnelProviderManager, _ on: Bool) {
+        let rule = NEOnDemandRuleConnect()
+        rule.interfaceTypeMatch = .any
+        m.onDemandRules = [rule]
+        m.isOnDemandEnabled = on
+    }
+
+    private func save(_ m: NETunnelProviderManager) async throws {
+        do {
+            try await m.saveToPreferences()
+            try await m.loadFromPreferences()
+        } catch {
+            let ns = error as NSError
+            if ns.domain == NEVPNErrorDomain, ns.code == NEVPNError.configurationReadWriteFailed.rawValue {
+                throw AppError("vpn_permission", "the VPN configuration was not allowed")
+            }
+            throw AppError("internal", error.localizedDescription)
+        }
+        manager = m
+    }
+
+    func connect(_ config: TunnelConfig, autoConnect: Bool) async throws {
+        let m = manager ?? NETunnelProviderManager()
+        try configure(m, config)
+        setOnDemand(m, autoConnect)
+        try await save(m)
+        failure = nil
+        failedNode = nil
+        provider = nil
+        stopping = false
+        do {
+            try m.connection.startVPNTunnel()
+        } catch {
+            throw AppError("openvpn_error", error.localizedDescription)
+        }
+        status = TunnelStatus(state: .connecting, node: config.node, since: nowMillis())
+    }
+
+    func disconnect() async {
+        guard let m = manager else { return }
+        if m.isOnDemandEnabled {
+            m.isOnDemandEnabled = false
+            try? await save(m)
+        }
+        failure = nil
+        if system == .disconnected || system == .invalid {
+            recompute()
+            return
+        }
+        stopping = true
+        m.connection.stopVPNTunnel()
+        // Wait (up to 20 s) until the system reports the tunnel down.
+        for _ in 0..<200 where system != .disconnected && system != .invalid {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        systemChanged()
+    }
+
+    func setAutoConnect(_ on: Bool, config: TunnelConfig?) async throws {
+        let m: NETunnelProviderManager
+        if let cur = manager {
+            m = cur
+            if let config { try configure(m, config) }
+        } else {
+            guard on, let config else { return }
+            m = NETunnelProviderManager()
+            try configure(m, config)
+        }
+        setOnDemand(m, on)
+        try await save(m)
+    }
+
+    func update(_ config: TunnelConfig) async {
+        guard let m = manager, configuredConfig != config else { return }
+        try? configure(m, config)
+        try? await save(m)
+    }
+
+    private var configuredConfig: TunnelConfig? {
+        TunnelConfig(providerConfiguration: (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration)
+    }
+
+    func remove() async {
+        try? await manager?.removeFromPreferences()
+        manager = nil
+        failure = nil
+        recompute()
     }
 }

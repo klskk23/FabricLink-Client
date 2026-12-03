@@ -46,3 +46,21 @@ public enum AppInfo {
     public static var defaultServer: String? { string("FLDefaultServer") }
     public static var version: String { string("CFBundleShortVersionString") ?? "0.0.0" }
 }
+
+/// How a TunnelError crosses from the extension to the app: the extension
+/// cancels the tunnel with this NSError, the app reads it with
+/// fetchLastDisconnectError.
+extension TunnelError {
+    public static let domain = "com.fancywan.fabriclink.tunnel"
+
+    public var nsError: NSError {
+        var info: [String: Any] = ["code": code, "message": message, NSLocalizedDescriptionKey: message]
+        if let detail { info["detail"] = detail }
+        return NSError(domain: Self.domain, code: 1, userInfo: info)
+    }
+
+    public init?(nsError e: Error?) {
+        guard let e = e as NSError?, e.domain == Self.domain, let code = e.userInfo["code"] as? String else { return nil }
+        self.init(code, e.userInfo["message"] as? String ?? code, detail: e.userInfo["detail"] as? String)
+    }
+}
