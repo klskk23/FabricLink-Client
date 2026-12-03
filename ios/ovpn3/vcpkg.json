@@ -1,0 +1,10 @@
+{
+  "name": "fabriclink-ovpn3-ios",
+  "version-string": "0.0.0",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "dependencies": [
+    "asio",
+    "lz4",
+    "openssl"
+  ]
+}
