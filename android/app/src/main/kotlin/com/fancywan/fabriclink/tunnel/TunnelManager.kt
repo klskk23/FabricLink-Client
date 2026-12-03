@@ -101,6 +101,7 @@ class TunnelManager(
             cur.state == TunnelState.DISCONNECTING || !s.host.vpnIsDefaultNetwork()
         ) return
         s.reachedConnected = true
+        s.armed = true
         setLocked(cur.copy(state = TunnelState.CONNECTED, connectedAt = cur.connectedAt ?: clock(),
             tunnelIp = s.tunnelIp, attempt = 0, error = null))
         logf("connected")
@@ -137,7 +138,7 @@ class TunnelManager(
                     s.engine = engine
                     s.coreConnected = false
                     s.reachedConnected = false
-                    s.checked = false
+                    s.armed = false
                     if (s.stopped) engine.stop()
                 }
                 val stats = ticker.scheduleWithFixedDelay({ tick(s, engine) }, statsIntervalMs, statsIntervalMs, TimeUnit.MILLISECONDS)
@@ -151,7 +152,7 @@ class TunnelManager(
                     s.engine = null
                     s.coreConnected = false
                     if (s.reachedConnected) attempt = 0
-                    s.fatal to (s.reachedConnected && !s.checked)
+                    s.fatal to s.armed
                 }
                 engine.close()
                 val check = takeOverCheck
@@ -213,8 +214,12 @@ class TunnelManager(
         var reachedConnected = false
         var tunnelIp: String? = null
         var checking = false
-        /** The take-over check ran for the current engine. */
-        var checked = false
+        /**
+         * Connected since the last take-over check: the next loss is checked.
+         * Not re-armed by the core's own retries (resume() starts one with a
+         * RECONNECTING event), only by connecting again.
+         */
+        var armed = false
         val rates = RateMeter()
 
         fun requestStop() {
@@ -245,9 +250,9 @@ class TunnelManager(
                             if (it.state == TunnelState.DISCONNECTING) it
                             else it.copy(state = TunnelState.RECONNECTING, error = null, rxRate = 0, txRate = 0)
                         }
-                        if (check != null && reachedConnected && !checking && !stopped) {
+                        if (check != null && armed && !checking && !stopped) {
                             checking = true
-                            checked = true
+                            armed = false
                             engine
                         } else null
                     }

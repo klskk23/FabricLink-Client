@@ -320,7 +320,7 @@ func (m *Manager) run(s *session) {
 			continue
 		default:
 			attempt++
-			if attempt == 1 && o.connected && !o.checked && m.cfg.BeforeReconnect != nil {
+			if o.armed && m.cfg.BeforeReconnect != nil {
 				m.update(s, func(st *Status) {
 					st.State, st.Attempt = Reconnecting, attempt
 					st.Error = ipc.Errorf("connection_lost", "connection lost")

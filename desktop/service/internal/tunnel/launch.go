@@ -41,8 +41,10 @@ type outcome struct {
 	// takenOver ends the session: another device of the account took the
 	// node while OpenVPN was restarting (Config.BeforeReconnect).
 	takenOver *ipc.Error
-	// checked: BeforeReconnect already ran during this launch.
-	checked bool
+	// armed: connected since BeforeReconnect last ran, so losing the
+	// tunnel now is checked. OpenVPN's retries that never got connected
+	// again are not.
+	armed bool
 }
 
 // launch runs one OpenVPN process until it exits or the session is stopped.
@@ -197,10 +199,10 @@ func (m *Manager) launch(s *session) (o outcome) {
 				// whether another device of the account took the node, without
 				// kicking it back meanwhile.
 				mu.Lock()
-				first, wasUp := !held, o.connected
+				first, wasUp := !held, o.armed && m.cfg.BeforeReconnect != nil
 				held = true
-				if wasUp && m.cfg.BeforeReconnect != nil {
-					o.checked = true
+				if wasUp {
+					o.armed = false
 				}
 				mu.Unlock()
 				go func() {
@@ -210,7 +212,7 @@ func (m *Manager) launch(s *session) (o outcome) {
 						}
 						return
 					}
-					if wasUp && m.cfg.BeforeReconnect != nil {
+					if wasUp {
 						if e := m.cfg.BeforeReconnect(s.owner, s.node, time.Now()); e != nil {
 							mu.Lock()
 							o.takenOver = e
@@ -243,7 +245,7 @@ func (m *Manager) launch(s *session) (o outcome) {
 				switch ev.State {
 				case "CONNECTED":
 					mu.Lock()
-					o.connected = true
+					o.connected, o.armed = true, true
 					mu.Unlock()
 					now := time.Now()
 					m.mu.Lock()

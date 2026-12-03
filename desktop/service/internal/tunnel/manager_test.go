@@ -479,6 +479,30 @@ func TestSoftRestartHoldsForTheTakeOverCheck(t *testing.T) {
 	}
 }
 
+// Each loss of a connected tunnel is checked once; OpenVPN's retries that did
+// not get connected again are not (they would delay every attempt).
+func TestTakeOverCheckOncePerLoss(t *testing.T) {
+	m, dir := newTestManager(t, "restart-retry")
+	var mu sync.Mutex
+	calls := 0
+	m.cfg.BeforeReconnect = func(Owner, Node, time.Time) *ipc.Error {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return nil
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return calls }
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, func(Status) bool { return count() == 2 })
+	time.Sleep(500 * time.Millisecond)
+	if st := m.Status(); st.State != Connected || count() != 2 {
+		t.Fatalf("state %s after %d checks", st.State, count())
+	}
+	if n := len(launches(t, dir)); n != 1 {
+		t.Fatalf("launches: %d", n)
+	}
+}
+
 func TestSoftRestartWithoutHookReleasesAtOnce(t *testing.T) {
 	m, _ := newTestManager(t, "restart-once")
 	notify, stop := m.Notify()

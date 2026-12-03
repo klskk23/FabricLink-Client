@@ -114,12 +114,21 @@ func fakeOpenVPN() int {
 	}()
 	var user string
 	holdOn, restarted := true, false
+	restarts, retried := 0, false // restart-retry
 	for cmd := range lines {
 		w("SUCCESS: " + strings.Fields(cmd)[0])
 		switch {
 		case cmd == "hold off":
 			holdOn = false
 		case cmd == "hold release":
+			if scenario == "restart-retry" && restarts == 1 && !retried {
+				// The first attempt after the restart fails before connecting.
+				retried = true
+				fmt.Println("TLS Error: TLS key negotiation failed to occur within 60 seconds")
+				w(">STATE:3,RECONNECTING,tls-error,,,,,")
+				w(">HOLD:Waiting for hold release:5")
+				continue
+			}
 			w(">STATE:1,WAIT,,,,,,")
 			w(">PASSWORD:Need 'Auth' username/password")
 		case strings.HasPrefix(cmd, `username "Auth" `):
@@ -140,9 +149,10 @@ func fakeOpenVPN() int {
 			fmt.Println("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,route-gateway 10.8.0.1,ifconfig 10.8.0.6 255.255.255.0'")
 			fmt.Println("TUN/TAP device tun9 opened")
 			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
-			if scenario == "restart-once" && !restarted {
+			if (scenario == "restart-once" && !restarted) || (scenario == "restart-retry" && restarts < 2) {
 				// A soft restart (ping-restart) inside the same process.
 				restarted = true
+				restarts++
 				go func() {
 					time.Sleep(200 * time.Millisecond)
 					fmt.Println("[server] Inactivity timeout (--ping-restart), restarting")

@@ -27,7 +27,8 @@ class TunnelManagerTest {
         override fun stop() { stopped = true; ended.offer(EngineResult.Ended(false, "")) }
         override fun reconnect() { reconnects++ }
         override fun pause(reason: String) { paused++ }
-        override fun resume() { resumed++ }
+        // Like OpenVPN3 Core, resuming starts a new client, which reports RECONNECTING.
+        override fun resume() { resumed++; event("RECONNECTING") }
         override fun stats() = rx to tx
         override fun close() { closed = true }
         fun end(r: EngineResult) = ended.offer(r)
@@ -222,6 +223,37 @@ class TunnelManagerTest {
         e.event("CONNECTED")
         assertEquals(TunnelState.CONNECTED, state())
         assertTrue(!e.stopped)
+    }
+
+    @Test fun eachLossIsCheckedOnceUntilConnectedAgain() {
+        val checks = CopyOnWriteArrayList<Long>()
+        m.takeOverCheck = { _, at -> checks += at; null }
+        m.connect(req, host)
+        val e = host.engine(0)
+        e.event("CONNECTED")
+        e.event("RECONNECTING")
+        await { e.resumed == 1 }
+        // The core's retries after resuming (and a network change) are not checked again.
+        e.event("RECONNECTING")
+        m.underlyingNetworkChanged()
+        e.event("RECONNECTING")
+        Thread.sleep(100)
+        assertEquals(1, checks.size)
+        assertEquals(1, e.paused)
+        e.event("CONNECTED")
+        assertEquals(TunnelState.CONNECTED, state())
+        // Lost again after reconnecting: checked again.
+        e.event("RECONNECTING")
+        await { e.resumed == 2 }
+        assertEquals(2, checks.size)
+        e.event("CONNECTED")
+        assertEquals(TunnelState.CONNECTED, state())
+        // An engine that ends after the core's own check is restarted without another one.
+        e.event("RECONNECTING")
+        await { e.resumed == 3 }
+        e.end(EngineResult.Ended(false, "server closed"))
+        await { host.engines.size == 2 }
+        assertEquals(3, checks.size)
     }
 
     @Test fun takenOverWhenTheCoreEndsIsNotRestarted() {
