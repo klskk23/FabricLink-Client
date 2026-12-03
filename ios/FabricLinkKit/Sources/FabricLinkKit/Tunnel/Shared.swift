@@ -32,11 +32,35 @@ public enum ProviderRequest: Codable, Equatable, Sendable {
     case status
     /// Log lines with seq > after.
     case logs(after: Int64)
+    /// The network settings the tunnel applied (for diagnostics).
+    case tunnelInfo
 }
 
 public struct ProviderLogs: Codable, Equatable, Sendable {
+    /// Changes with every start of the extension (its line numbers start again).
+    public let session: String
     public let entries: [LogBuffer.Entry]
-    public init(entries: [LogBuffer.Entry]) { self.entries = entries }
+    public init(session: String, entries: [LogBuffer.Entry]) { self.session = session; self.entries = entries }
+}
+
+/// A route the tunnel applied; `excluded` routes leave the tunnel.
+public struct TunnelRoute: Codable, Equatable, Sendable {
+    public let address: String
+    public let prefixLength: Int
+    public let excluded: Bool
+    public init(address: String, prefixLength: Int, excluded: Bool) {
+        self.address = address; self.prefixLength = prefixLength; self.excluded = excluded
+    }
+}
+
+/// The tunnel's network settings as diagnostics need them.
+public struct TunnelInfo: Codable, Equatable, Sendable {
+    public var addresses: [String] = []
+    public var routes: [TunnelRoute] = []
+    public var dns: [String] = []
+    public init(addresses: [String] = [], routes: [TunnelRoute] = [], dns: [String] = []) {
+        self.addresses = addresses; self.routes = routes; self.dns = dns
+    }
 }
 
 /// Keys read from Info.plist (filled in from build settings).
@@ -55,10 +79,20 @@ public enum AppInfo {
 extension TunnelError {
     public static let domain = "com.fancywan.fabriclink.tunnel"
 
-    public var nsError: NSError {
+    public var nsError: NSError { nsError(log: nil) }
+
+    /// With the last log lines of the session, so the app can show them after the extension stopped.
+    public func nsError(log: ProviderLogs?) -> NSError {
         var info: [String: Any] = ["code": code, "message": message, NSLocalizedDescriptionKey: message]
         if let detail { info["detail"] = detail }
+        if let log, let d = try? JSONEncoder().encode(log) { info["log"] = d }
         return NSError(domain: Self.domain, code: 1, userInfo: info)
+    }
+
+    /// The log lines a failure carried, if any.
+    public static func log(of e: Error?) -> ProviderLogs? {
+        guard let e = e as NSError?, e.domain == domain, let d = e.userInfo["log"] as? Data else { return nil }
+        return try? JSONDecoder().decode(ProviderLogs.self, from: d)
     }
 
     public init?(nsError e: Error?) {

@@ -14,6 +14,11 @@ final class VPNController: TunnelControl {
         didSet { if status != oldValue { onStatus?(status) } }
     }
     var onStatus: ((TunnelStatus) -> Void)?
+    /// The last log lines of a session that ended with an error.
+    var onFailureLog: ((ProviderLogs) -> Void)?
+
+    /// The extension is running (status and logs can be asked for).
+    var running: Bool { ![.invalid, .disconnected].contains(system) }
 
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
@@ -65,8 +70,10 @@ final class VPNController: TunnelControl {
         guard let c = manager?.connection else { return }
         c.fetchLastDisconnectError { [weak self] error in
             let e = TunnelError(nsError: error)
+            let log = TunnelError.log(of: error)
             Task { @MainActor in
                 guard let self, let e else { return }
+                if let log { self.onFailureLog?(log) }
                 self.failure = e
                 self.recompute()
             }

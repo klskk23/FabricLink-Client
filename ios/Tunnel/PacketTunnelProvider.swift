@@ -8,6 +8,9 @@ import os
 /// answers the app's status and log requests.
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let log = LogBuffer()
+    private let session = UUID().uuidString
+    private let infoLock = NSLock()
+    private var info = TunnelInfo()
     private lazy var supervisor = TunnelSupervisor(log: log)
     private lazy var bridge = PacketBridge(flow: packetFlow)
     private let pathMonitor = NWPathMonitor()
@@ -36,7 +39,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let req = ConnectRequest(profile: cfg.profile, username: cfg.username, password: password, node: cfg.node)
         let version = "FabricLink \(AppInfo.version) iOS"
         if let e = supervisor.connect(req, factory: { [unowned self] r, l in
-            OpenVPNEngine(req: r, listener: l, provider: self, bridge: bridge, guiVersion: version)
+            OpenVPNEngine(req: r, listener: l, provider: self, bridge: bridge, guiVersion: version) { [weak self] i in
+                guard let self else { return }
+                self.infoLock.withLock { self.info = i }
+            }
         }) {
             finishStart(e.nsError)
             return
@@ -70,7 +76,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .status:
             completionHandler?(try? JSONEncoder().encode(supervisor.status))
         case .logs(let after):
-            completionHandler?(try? JSONEncoder().encode(ProviderLogs(entries: log.after(after, limit: 500))))
+            completionHandler?(try? JSONEncoder().encode(ProviderLogs(session: session, entries: log.after(after, limit: 500))))
+        case .tunnelInfo:
+            completionHandler?(try? JSONEncoder().encode(infoLock.withLock { info }))
         }
     }
 
@@ -79,7 +87,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .connected:
             finishStart(nil)
         case .failed:
-            let e = (st.error ?? TunnelError("openvpn_error", "connection failed")).nsError
+            let e = (st.error ?? TunnelError("openvpn_error", "connection failed"))
+                .nsError(log: ProviderLogs(session: session, entries: log.tail(100)))
             if !finishStart(e) { cancelTunnelWithError(e) }
         case .idle:
             finishStart(TunnelError("not_connected", "disconnected").nsError)

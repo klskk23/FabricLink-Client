@@ -26,6 +26,15 @@ struct SettingsView: View {
                     .accessibilityIdentifier("auto-connect")
                     ErrorText(error: error)
                 }
+                Section {
+                    // iOS sets an app's language in the system Settings app.
+                    Button {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    } label: {
+                        LabeledContent(L("settings_language"), value: L("settings_language_value"))
+                    }
+                    .foregroundStyle(.primary)
+                }
                 Section(L("settings_about")) {
                     LabeledContent(L("settings_version"), value: AppInfo.version)
                 }

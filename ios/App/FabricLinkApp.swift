@@ -4,12 +4,16 @@ import SwiftUI
 @main
 struct FabricLinkApp: App {
     @StateObject private var model: AppModel
+    @StateObject private var logs: LogStore
+    @StateObject private var diag: DiagnosticsModel
     @Environment(\.scenePhase) private var phase
     @State private var refresher: Task<Void, Never>?
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let tunnel = VPNController()
+        _logs = StateObject(wrappedValue: LogStore(vpn: tunnel))
+        _diag = StateObject(wrappedValue: DiagnosticsModel(vpn: tunnel))
         let keychain = Keychain(accessGroup: AppInfo.keychainGroup)
         // Asks before connecting whether another device of the account is on the node (at most 3 s).
         let usage = UsageReporter(status: { TunnelStatus() }, target: { nil }, http: URLSessionUsageHTTP(timeout: 3),
@@ -30,6 +34,8 @@ struct FabricLinkApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(logs)
+                .environmentObject(diag)
                 .tint(Color("AccentColor"))
         }
         .onChange(of: phase) { p in
