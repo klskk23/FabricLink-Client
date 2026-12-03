@@ -62,3 +62,22 @@ public final class RateMeter {
 
     public func reset() { lastAt = -1 }
 }
+
+/// Decides when the underlying (non-VPN) network changed so the session
+/// should reconnect at once instead of waiting for keepalive timeouts.
+public final class NetworkChangeTracker {
+    private var current: String?
+    private var seen = false
+
+    public init() {}
+
+    /// Feed the current network (nil when none). Returns true to reconnect.
+    public func update(_ network: String?) -> Bool {
+        let prev = current
+        let hadOne = seen
+        current = network
+        guard let network else { return false }
+        seen = true
+        return hadOne && network != prev
+    }
+}

@@ -22,6 +22,10 @@ public struct TunnelError: Codable, Equatable, Error, Sendable {
     }
 }
 
+extension TunnelError: LocalizedError {
+    public var errorDescription: String? { message }
+}
+
 /// What the app asks the extension to connect. `description` never includes the password.
 public struct ConnectRequest: Equatable, Sendable, CustomStringConvertible {
     public var profile: String

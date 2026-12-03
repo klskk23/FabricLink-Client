@@ -17,18 +17,18 @@ NS_ASSUME_NONNULL_BEGIN
 @interface FLTunnelSettings : NSObject
 @property (nonatomic, copy, nullable) NSString *remoteAddress;
 @property (nonatomic) BOOL remoteIPv6;
-@property (nonatomic, readonly) NSMutableArray<FLIPPrefix *> *addresses;
-@property (nonatomic, readonly) NSMutableArray<FLIPPrefix *> *routes;
-@property (nonatomic, readonly) NSMutableArray<FLIPPrefix *> *excludedRoutes;
+@property (nonatomic, readonly) NSArray<FLIPPrefix *> *addresses;
+@property (nonatomic, readonly) NSArray<FLIPPrefix *> *routes;
+@property (nonatomic, readonly) NSArray<FLIPPrefix *> *excludedRoutes;
 @property (nonatomic) BOOL rerouteIPv4;
 @property (nonatomic) BOOL rerouteIPv6;
 /// A family the server blocks: its traffic is routed into the tunnel and dropped there.
 @property (nonatomic) BOOL blockIPv4;
 @property (nonatomic) BOOL blockIPv6;
-@property (nonatomic, readonly) NSMutableArray<NSString *> *dnsServers;
-@property (nonatomic, readonly) NSMutableArray<NSString *> *searchDomains;
+@property (nonatomic, readonly) NSArray<NSString *> *dnsServers;
+@property (nonatomic, readonly) NSArray<NSString *> *searchDomains;
 /// Split DNS: domains resolved by the tunnel's servers only.
-@property (nonatomic, readonly) NSMutableArray<NSString *> *matchDomains;
+@property (nonatomic, readonly) NSArray<NSString *> *matchDomains;
 @property (nonatomic) NSInteger mtu;
 @end
 

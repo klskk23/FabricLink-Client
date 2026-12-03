@@ -4,3 +4,10 @@
 .build/
 .swiftpm/
 xcuserdata/
+# Written by XcodeGen from project.yml
+App/Info.plist
+App/FabricLink.entitlements
+Tunnel/Info.plist
+Tunnel/FabricLinkTunnel.entitlements
+# Local build settings (team ID, default server): never committed
+build.env

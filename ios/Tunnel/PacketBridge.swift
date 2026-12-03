@@ -1,0 +1,79 @@
+import Darwin
+import Foundation
+import NetworkExtension
+
+/// Moves packets between the system's packet flow and the core's socket pair.
+/// Each datagram on the socket carries a 4-byte address family prefix (utun framing).
+final class PacketBridge: @unchecked Sendable {
+    private let flow: NEPacketTunnelFlow
+    private let queue = DispatchQueue(label: "fabriclink.packets")
+    private var fd: Int32 = -1 // guarded by queue
+    private var source: DispatchSourceRead?
+    private var reading = false
+
+    init(flow: NEPacketTunnelFlow) { self.flow = flow }
+
+    /// Starts forwarding to and from `fd` (the core's current socket pair end).
+    func attach(_ fd: Int32) {
+        queue.sync {
+            guard fd != self.fd else { return }
+            source?.cancel()
+            self.fd = fd
+            let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            src.setEventHandler { [weak self] in self?.drainSocket() }
+            src.resume()
+            source = src
+            if !reading {
+                reading = true
+                readFlow()
+            }
+        }
+    }
+
+    /// Stops forwarding (the core's session ended).
+    func detach() {
+        queue.sync {
+            source?.cancel()
+            source = nil
+            fd = -1
+        }
+    }
+
+    private func readFlow() {
+        flow.readPackets { [weak self] packets, protocols in
+            guard let self else { return }
+            self.queue.async {
+                if self.fd >= 0 {
+                    for (p, proto) in zip(packets, protocols) { self.send(p, family: proto.int32Value) }
+                }
+                self.readFlow()
+            }
+        }
+    }
+
+    private func send(_ packet: Data, family: Int32) {
+        var header = UInt32(bitPattern: family).bigEndian
+        var buf = Data(bytes: &header, count: 4)
+        buf.append(packet)
+        _ = buf.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
+    }
+
+    private func drainSocket() {
+        var packets: [Data] = []
+        var families: [NSNumber] = []
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = buf.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
+            if n <= 4 { break }
+            let family = buf.withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) }
+            packets.append(Data(buf[4..<n]))
+            families.append(NSNumber(value: family))
+            if packets.count >= 64 {
+                flow.writePackets(packets, withProtocols: families)
+                packets.removeAll(keepingCapacity: true)
+                families.removeAll(keepingCapacity: true)
+            }
+        }
+        if !packets.isEmpty { flow.writePackets(packets, withProtocols: families) }
+    }
+}

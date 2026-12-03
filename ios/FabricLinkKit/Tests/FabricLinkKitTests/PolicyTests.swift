@@ -73,3 +73,35 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(b.after(0, limit: 1).map(\.line), ["l3"])
     }
 }
+
+final class SharedTests: XCTestCase {
+    func testNetworkChanges() {
+        let t = NetworkChangeTracker()
+        XCTAssertFalse(t.update("wifi")) // baseline
+        XCTAssertFalse(t.update("wifi"))
+        XCTAssertTrue(t.update("cell"))
+        XCTAssertFalse(t.update(nil))
+        XCTAssertTrue(t.update("cell")) // back after a loss
+        XCTAssertFalse(NetworkChangeTracker().update(nil))
+    }
+
+    func testTunnelConfigRoundTrip() throws {
+        let c = TunnelConfig(profile: "client\n", node: Node(id: "n1", name: "SG"), username: "alice", passwordAccount: "pw:1")
+        XCTAssertEqual(TunnelConfig(providerConfiguration: try c.providerConfiguration()), c)
+        XCTAssertNil(TunnelConfig(providerConfiguration: nil))
+    }
+
+    func testProfilesParsing() throws {
+        let body = #"{"enterprise":"Acme","telemetry":true,"migration":{"base_url":"https://new.example.com/"},"nodes":[{"id":"a","name":"SG","type":"openvpn","config":"client","updated_at":"t"},{"id":"b","name":"W","type":"wireguard","config":"x","updated_at":"t"}]}"#
+        let p = try ClientAPI.parseProfiles(Data(body.utf8))
+        XCTAssertEqual(p.nodes.map(\.id), ["a"])
+        XCTAssertEqual(p.migrationBaseURL, "https://new.example.com")
+        XCTAssertTrue(p.telemetry)
+        XCTAssertThrowsError(try ClientAPI.parseProfiles(Data("{}".utf8)))
+        XCTAssertThrowsError(try ClientAPI.normalizeBase("http://x.example.com"))
+        XCTAssertEqual(try ClientAPI.normalizeBase(" https://x.example.com// "), "https://x.example.com")
+        let e = ClientAPI.errorFor(status: 404, body: Data(#"{"error":{"code":"enterprise_not_found","message":"no"}}"#.utf8), retryAfter: nil)
+        XCTAssertEqual(e.code, "enterprise_not_found")
+        XCTAssertEqual(ClientAPI.errorFor(status: 429, body: Data(), retryAfter: " 1800").retryAfterSeconds, 1800)
+    }
+}

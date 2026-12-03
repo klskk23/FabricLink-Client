@@ -23,18 +23,29 @@ static NSString *S(const std::string &s) { return [NSString stringWithUTF8String
 - (NSString *)description { return [NSString stringWithFormat:@"%@/%ld", _address, (long)_prefixLength]; }
 @end
 
+@interface FLTunnelSettings ()
+@property (nonatomic, readonly) NSMutableArray<FLIPPrefix *> *mAddresses, *mRoutes, *mExcludedRoutes;
+@property (nonatomic, readonly) NSMutableArray<NSString *> *mDnsServers, *mSearchDomains, *mMatchDomains;
+@end
+
 @implementation FLTunnelSettings
 - (instancetype)init {
     if ((self = [super init])) {
-        _addresses = [NSMutableArray array];
-        _routes = [NSMutableArray array];
-        _excludedRoutes = [NSMutableArray array];
-        _dnsServers = [NSMutableArray array];
-        _searchDomains = [NSMutableArray array];
-        _matchDomains = [NSMutableArray array];
+        _mAddresses = [NSMutableArray array];
+        _mRoutes = [NSMutableArray array];
+        _mExcludedRoutes = [NSMutableArray array];
+        _mDnsServers = [NSMutableArray array];
+        _mSearchDomains = [NSMutableArray array];
+        _mMatchDomains = [NSMutableArray array];
     }
     return self;
 }
+- (NSArray<FLIPPrefix *> *)addresses { return [_mAddresses copy]; }
+- (NSArray<FLIPPrefix *> *)routes { return [_mRoutes copy]; }
+- (NSArray<FLIPPrefix *> *)excludedRoutes { return [_mExcludedRoutes copy]; }
+- (NSArray<NSString *> *)dnsServers { return [_mDnsServers copy]; }
+- (NSArray<NSString *> *)searchDomains { return [_mSearchDomains copy]; }
+- (NSArray<NSString *> *)matchDomains { return [_mMatchDomains copy]; }
 @end
 
 @implementation FLConnectResult
@@ -73,7 +84,7 @@ class Client : public ClientAPI::OpenVPNClient {
         return true;
     }
     bool tun_builder_add_address(const std::string &address, int prefix_length, const std::string &, bool ipv6, bool) override {
-        [pending.addresses addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
+        [pending.mAddresses addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
         return true;
     }
     bool tun_builder_set_route_metric_default(int) override { return true; }
@@ -83,20 +94,20 @@ class Client : public ClientAPI::OpenVPNClient {
         return true;
     }
     bool tun_builder_add_route(const std::string &address, int prefix_length, int, bool ipv6) override {
-        [pending.routes addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
+        [pending.mRoutes addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
         return true;
     }
     bool tun_builder_exclude_route(const std::string &address, int prefix_length, int, bool ipv6) override {
-        [pending.excludedRoutes addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
+        [pending.mExcludedRoutes addObject:[[FLIPPrefix alloc] initWithAddress:S(address) prefixLength:prefix_length ipv6:ipv6]];
         return true;
     }
     bool tun_builder_set_dns_options(const DnsOptions &dns) override {
         for (const auto &[priority, server] : dns.servers) {
             (void)priority;
-            for (const auto &a : server.addresses) [pending.dnsServers addObject:S(a.address)];
-            for (const auto &d : server.domains) [pending.matchDomains addObject:S(d.domain)];
+            for (const auto &a : server.addresses) [pending.mDnsServers addObject:S(a.address)];
+            for (const auto &d : server.domains) [pending.mMatchDomains addObject:S(d.domain)];
         }
-        for (const auto &d : dns.search_domains) [pending.searchDomains addObject:S(d.domain)];
+        for (const auto &d : dns.search_domains) [pending.mSearchDomains addObject:S(d.domain)];
         return true;
     }
     bool tun_builder_set_mtu(int mtu) override {

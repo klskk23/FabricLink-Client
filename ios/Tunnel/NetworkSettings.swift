@@ -1,0 +1,49 @@
+import FLOpenVPN
+import Foundation
+import NetworkExtension
+
+/// Turns what OpenVPN3 Core asked for into the system's tunnel settings.
+enum NetworkSettings {
+    static func make(_ s: FLTunnelSettings) -> NEPacketTunnelNetworkSettings {
+        let ns = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: s.remoteAddress ?? "127.0.0.1")
+
+        let v4 = s.addresses.filter { !$0.ipv6 }
+        if !v4.isEmpty {
+            let ip = NEIPv4Settings(addresses: v4.map(\.address), subnetMasks: v4.map { mask($0.prefixLength) })
+            var routes = s.routes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
+            // A blocked family is routed into the tunnel, where the core drops it.
+            if s.rerouteIPv4 || s.blockIPv4 { routes.append(.default()) }
+            ip.includedRoutes = routes
+            ip.excludedRoutes = s.excludedRoutes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
+            ns.ipv4Settings = ip
+        }
+        let v6 = s.addresses.filter(\.ipv6)
+        if !v6.isEmpty {
+            let ip = NEIPv6Settings(addresses: v6.map(\.address), networkPrefixLengths: v6.map { NSNumber(value: $0.prefixLength) })
+            var routes = s.routes.filter(\.ipv6).map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
+            if s.rerouteIPv6 || s.blockIPv6 { routes.append(.default()) }
+            ip.includedRoutes = routes
+            ip.excludedRoutes = s.excludedRoutes.filter(\.ipv6).map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
+            ns.ipv6Settings = ip
+        }
+        if !s.dnsServers.isEmpty {
+            let dns = NEDNSSettings(servers: s.dnsServers as [String])
+            if !s.searchDomains.isEmpty { dns.searchDomains = s.searchDomains as [String] }
+            if !s.matchDomains.isEmpty {
+                dns.matchDomains = s.matchDomains as [String] // split DNS
+            } else if s.rerouteIPv4 || s.rerouteIPv6 {
+                dns.matchDomains = [""] // all queries use the tunnel's servers
+            }
+            ns.dnsSettings = dns
+        }
+        if s.mtu > 0 { ns.mtu = NSNumber(value: s.mtu) }
+        return ns
+    }
+
+    /// Dotted subnet mask for an IPv4 prefix length.
+    static func mask(_ prefix: Int) -> String {
+        let p = max(0, min(32, prefix))
+        let m: UInt32 = p == 0 ? 0 : ~UInt32(0) << UInt32(32 - p)
+        return [24, 16, 8, 0].map { String((m >> UInt32($0)) & 0xff) }.joined(separator: ".")
+    }
+}
