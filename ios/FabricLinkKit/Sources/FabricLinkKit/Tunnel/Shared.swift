@@ -7,9 +7,11 @@ public struct TunnelConfig: Codable, Equatable, Sendable {
     public var node: Node
     public var username: String
     public var passwordAccount: String
+    /// Where to report usage; nil when the enterprise does not take reports.
+    public var usage: UsageTarget?
 
-    public init(profile: String, node: Node, username: String, passwordAccount: String) {
-        self.profile = profile; self.node = node; self.username = username; self.passwordAccount = passwordAccount
+    public init(profile: String, node: Node, username: String, passwordAccount: String, usage: UsageTarget? = nil) {
+        self.profile = profile; self.node = node; self.username = username; self.passwordAccount = passwordAccount; self.usage = usage
     }
 
     public static let key = "config"

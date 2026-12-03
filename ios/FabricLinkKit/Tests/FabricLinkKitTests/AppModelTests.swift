@@ -5,8 +5,8 @@ func apiNode(_ id: String, _ name: String? = nil) -> ProfileNode {
     ProfileNode(id: id, name: name ?? id.uppercased(), type: "openvpn", config: "client\nremote \(id).example.invalid 1194\n", updatedAt: "t")
 }
 
-func profiles(_ ent: String, _ nodes: [ProfileNode], migration: String? = nil) -> Profiles {
-    Profiles(enterprise: ent, nodes: nodes, migrationBaseURL: migration, telemetry: false)
+func profiles(_ ent: String, _ nodes: [ProfileNode], migration: String? = nil, telemetry: Bool = false) -> Profiles {
+    Profiles(enterprise: ent, nodes: nodes, migrationBaseURL: migration, telemetry: telemetry)
 }
 
 /// Answers from `profiles` per enterprise, or throws `error`; records every call.
@@ -93,6 +93,7 @@ final class AppModelTests: XCTestCase {
     let ent = "Acme0001"
     let def = "https://api.example.com"
     var other: String?
+    var asked: [UsageTarget] = []
 
     override func setUp() async throws {
         tunnel = FakeTunnel()
@@ -101,7 +102,10 @@ final class AppModelTests: XCTestCase {
 
     func model() -> AppModel {
         AppModel(api: api, store: SettingsStore(url: file), credentials: creds, tunnel: tunnel, defaultServer: def,
-                 clock: { 1_000_000 }, sampleInterval: 0.02, otherDevice: { [unowned self] _ in self.other })
+                 clock: { 1_000_000 }, sampleInterval: 0.02, otherDevice: { [unowned self] t, _ in
+                     self.asked.append(t)
+                     return self.other
+                 })
     }
 
     func expect(_ code: String, file: StaticString = #filePath, line: UInt = #line, _ fn: () async throws -> Void) async {
@@ -200,6 +204,13 @@ final class AppModelTests: XCTestCase {
         let m = model()
         try await signIn(m)
         other = "Pixel 8"
+        // Without usage reports there is nothing to ask.
+        try await m.connect()
+        XCTAssertTrue(asked.isEmpty)
+        XCTAssertNil(tunnel.configs.last?.usage)
+        tunnel.configs = []
+        api.set(ent, profiles(ent, [apiNode("a")], telemetry: true))
+        try await m.refresh()
         do {
             try await m.connect()
             XCTFail("expected in_use_elsewhere")
@@ -208,8 +219,10 @@ final class AppModelTests: XCTestCase {
             XCTAssertEqual(e.detail, "Pixel 8")
         }
         XCTAssertTrue(tunnel.configs.isEmpty)
+        XCTAssertEqual(asked, [UsageTarget(server: def, enterprise: ent, username: "alice")])
         try await m.connect(force: true)
         XCTAssertEqual(tunnel.configs.map(\.node.id), ["a"])
+        XCTAssertEqual(tunnel.configs.last?.usage, UsageTarget(server: def, enterprise: ent, username: "alice"))
     }
 
     func testConnectUsesTheCachedConfigAndTheSavedPassword() async throws {

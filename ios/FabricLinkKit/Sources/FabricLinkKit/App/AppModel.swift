@@ -74,8 +74,9 @@ public final class AppModel: ObservableObject {
     private let defaultServer: String
     private let clock: () -> Int64
     private let sampleInterval: TimeInterval
-    /// Another device of the account connected to a node (by id), or nil.
-    private let otherDevice: (String) async -> String?
+    /// Another device of the account connected to a node (by id), or nil;
+    /// asked only when the enterprise takes usage reports.
+    private let otherDevice: (UsageTarget, String) async -> String?
     private var settings: Settings
     private var pending: (code: String, server: String, profiles: Profiles)?
     private var refreshing = false
@@ -84,7 +85,7 @@ public final class AppModel: ObservableObject {
 
     public init(api: ProfilesAPI, store: SettingsStore, credentials: CredentialStore, tunnel: TunnelControl,
                 defaultServer: String, clock: @escaping () -> Int64 = nowMillis, sampleInterval: TimeInterval = 1,
-                otherDevice: @escaping (String) async -> String? = { _ in nil }) {
+                otherDevice: @escaping (UsageTarget, String) async -> String? = { _, _ in nil }) {
         self.api = api
         self.store = store
         self.credentials = credentials
@@ -246,7 +247,14 @@ public final class AppModel: ObservableObject {
         guard let ent = s.enterprise, let user = s.username,
               let n = s.nodes.first(where: { $0.id == s.selectedNode }) else { return nil }
         return TunnelConfig(profile: n.config, node: Node(id: n.id, name: n.name), username: user,
-                            passwordAccount: passwordAccount(enterprise: ent, username: user))
+                            passwordAccount: passwordAccount(enterprise: ent, username: user), usage: usageTarget)
+    }
+
+    /// Where usage is reported, when the enterprise takes reports.
+    private var usageTarget: UsageTarget? {
+        let s = settings
+        guard s.telemetry, let ent = s.enterprise, let user = s.username else { return nil }
+        return UsageTarget(server: serverOf(s), enterprise: ent, username: user)
     }
 
     /// Keeps the system's saved configuration (used by automatic connection) on the selected node.
@@ -274,7 +282,7 @@ public final class AppModel: ObservableObject {
         if let e = validate(ConnectRequest(profile: node.config, username: user, password: password, node: Node(id: node.id, name: node.name))) {
             throw AppError(e.code, e.message)
         }
-        if !force, let other = await otherDevice(node.id) {
+        if !force, let t = usageTarget, let other = await otherDevice(t, node.id) {
             throw AppError("in_use_elsewhere", "the account is connected to this node on another device", detail: other)
         }
         guard let config = selectedConfig() else { throw AppError("no_node", "no node selected") }

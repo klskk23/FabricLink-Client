@@ -10,12 +10,20 @@ struct FabricLinkApp: App {
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let tunnel = VPNController()
+        let keychain = Keychain(accessGroup: AppInfo.keychainGroup)
+        // Asks before connecting whether another device of the account is on the node (at most 3 s).
+        let usage = UsageReporter(status: { TunnelStatus() }, target: { nil }, http: URLSessionUsageHTTP(timeout: 3),
+                                  device: DeviceInfo.usageDevice(systemID: systemID(keychain), clientVersion: AppInfo.version),
+                                  store: KeychainUsageStore(keychain: keychain))
         _model = StateObject(wrappedValue: AppModel(
             api: ClientAPI(),
             store: SettingsStore(url: dir.appendingPathComponent("settings.json")),
             credentials: KeychainCredentials(keychain: Keychain(accessGroup: AppInfo.keychainGroup)),
             tunnel: tunnel,
-            defaultServer: AppInfo.defaultServer ?? "https://api.example.com"))
+            defaultServer: AppInfo.defaultServer ?? "https://api.example.com",
+            otherDevice: { target, node in
+                await Task.detached { (try? usage.conflicts(target, node: node))?.first?.name }.value
+            }))
     }
 
     var body: some Scene {

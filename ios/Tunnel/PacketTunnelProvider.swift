@@ -14,6 +14,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let networks = NetworkChangeTracker()
     private let lock = NSLock()
     private var startCompletion: ((Error?) -> Void)?
+    private var usage: UsageReporter?
+    private var usageTimer: DispatchSourceTimer?
+    private let usageQueue = DispatchQueue(label: "fabriclink.usage")
     private let oslog = Logger(subsystem: "com.fancywan.fabriclink.tunnel", category: "tunnel")
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -29,6 +32,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         lock.withLock { startCompletion = completionHandler }
         supervisor.onStatus = { [weak self] st in self?.statusChanged(st) }
         log.sink = { [oslog] e in oslog.log("\(e.line, privacy: .public)") }
+        startUsage(cfg)
         let req = ConnectRequest(profile: cfg.profile, username: cfg.username, password: password, node: cfg.node)
         let version = "FabricLink \(AppInfo.version) iOS"
         if let e = supervisor.connect(req, factory: { [unowned self] r, l in
@@ -46,6 +50,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         pathMonitor.cancel()
         supervisor.disconnect()
         _ = supervisor.waitIdle(timeout: 10)
+        // Report the session's end before the extension goes away (best effort).
+        usageTimer?.cancel()
+        if let u = usage {
+            usageQueue.sync {
+                u.step()
+                u.upload()
+            }
+        }
         completionHandler()
     }
 
@@ -77,6 +89,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             break
         }
         if st.state == .connected { reasserting = false }
+    }
+
+    /// Usage reports and the take-over check, for enterprises that take reports.
+    private func startUsage(_ cfg: TunnelConfig) {
+        guard let target = cfg.usage else { return }
+        let keychain = Keychain(accessGroup: AppInfo.keychainGroup)
+        let u = UsageReporter(status: { [supervisor] in supervisor.status }, target: { target },
+                              http: URLSessionUsageHTTP(timeout: 10),
+                              device: DeviceInfo.usageDevice(systemID: systemID(keychain), clientVersion: AppInfo.version),
+                              store: KeychainUsageStore(keychain: keychain), log: { [log] in log.add($0) })
+        usage = u
+        supervisor.takeOverCheck = { node, lost in
+            u.tookOver(node: node.id, lostAt: lost).map {
+                TunnelError("in_use_elsewhere", "the account connected to this node on another device", detail: $0.name)
+            }
+        }
+        let t = DispatchSource.makeTimerSource(queue: usageQueue)
+        t.schedule(deadline: .now() + 1, repeating: 1)
+        t.setEventHandler { if u.step() { u.upload() } }
+        t.resume()
+        usageTimer = t
     }
 
     /// Completes startTunnel once; false when it was already completed.
