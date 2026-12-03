@@ -28,8 +28,8 @@ case $mode in
     dest='generic/platform=iOS'
     register=()
     if [ "$mode" = install ]; then
-      # The first connected physical device (the list also has simulators).
-      dev=$(xcrun devicectl list devices 2>/dev/null | awk '/ connected / && /physical/ {for (i = 1; i < NF; i++) if ($(i+1) == "(UDID)") {print $i; exit}}')
+      # The first physical device, by cable or paired over the network (the list also has simulators).
+      dev=$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && (/ connected / || /available \(paired\)/) {for (i = 1; i < NF; i++) if ($(i+1) == "(UDID)") {print $i; exit}}')
       [ -n "$dev" ] || { echo "no device connected" >&2; exit 1; }
       # Building for the device registers it with the team when needed.
       dest="id=$dev"
