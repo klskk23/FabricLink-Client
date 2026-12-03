@@ -25,13 +25,20 @@ case $mode in
     ;;
   device|install)
     : "${FL_TEAM_ID:?set FL_TEAM_ID in ios/build.env}"
-    xcodebuild "${common[@]}" -destination 'generic/platform=iOS' -configuration Debug \
-      DEVELOPMENT_TEAM="$FL_TEAM_ID" -allowProvisioningUpdates build -quiet
-    app="$here/build/dd/Build/Products/Debug-iphoneos/FabricLink.app"
+    dest='generic/platform=iOS'
+    register=()
     if [ "$mode" = install ]; then
-      dev=$(xcrun devicectl list devices --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NF{print $1; exit}')
+      # The first connected physical device (the list also has simulators).
+      dev=$(xcrun devicectl list devices 2>/dev/null | awk '/ connected / && /physical/ {for (i = 1; i < NF; i++) if ($(i+1) == "(UDID)") {print $i; exit}}')
       [ -n "$dev" ] || { echo "no device connected" >&2; exit 1; }
-      xcrun devicectl device install app --device "$dev" "$app"
+      # Building for the device registers it with the team when needed.
+      dest="id=$dev"
+      register=(-allowProvisioningDeviceRegistration)
+    fi
+    xcodebuild "${common[@]}" -destination "$dest" -configuration Debug \
+      DEVELOPMENT_TEAM="$FL_TEAM_ID" -allowProvisioningUpdates "${register[@]}" build -quiet
+    if [ "$mode" = install ]; then
+      xcrun devicectl device install app --device "$dev" "$here/build/dd/Build/Products/Debug-iphoneos/FabricLink.app"
     fi
     ;;
   *) echo "usage: $0 sim|device|install" >&2; exit 2 ;;

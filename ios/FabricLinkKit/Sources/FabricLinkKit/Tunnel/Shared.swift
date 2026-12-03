@@ -43,7 +43,6 @@ public enum AppInfo {
         (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
     public static var keychainGroup: String? { string("FLKeychainGroup") }
-    public static var appGroup: String? { string("FLAppGroup") }
     public static var defaultServer: String? { string("FLDefaultServer") }
     public static var version: String { string("CFBundleShortVersionString") ?? "0.0.0" }
 }

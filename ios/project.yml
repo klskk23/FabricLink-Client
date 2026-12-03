@@ -53,12 +53,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         FLDefaultServer: $(FL_DEFAULT_SERVER)
         FLKeychainGroup: $(AppIdentifierPrefix)com.fancywan.fabriclink.shared
-        FLAppGroup: group.com.fancywan.fabriclink
     entitlements:
       path: App/FabricLink.entitlements
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.com.fancywan.fabriclink]
         keychain-access-groups: [$(AppIdentifierPrefix)com.fancywan.fabriclink.shared]
   FabricLinkTunnel:
     type: app-extension
@@ -85,7 +83,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         FLKeychainGroup: $(AppIdentifierPrefix)com.fancywan.fabriclink.shared
-        FLAppGroup: group.com.fancywan.fabriclink
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
@@ -93,5 +90,4 @@ targets:
       path: Tunnel/FabricLinkTunnel.entitlements
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.com.fancywan.fabriclink]
         keychain-access-groups: [$(AppIdentifierPrefix)com.fancywan.fabriclink.shared]
