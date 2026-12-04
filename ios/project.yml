@@ -56,7 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        ITSAppUsesNonExemptEncryption: false
+        # OpenSSL (standard algorithms) outside the OS: declared as such in App Store Connect.
+        ITSAppUsesNonExemptEncryption: true
         FLDefaultServer: $(FL_DEFAULT_SERVER)
         FLKeychainGroup: $(AppIdentifierPrefix)com.fancywan.fabriclink.shared
     entitlements:

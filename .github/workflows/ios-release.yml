@@ -1,0 +1,100 @@
+# iOS release: the full iOS CI (ios.yml), then an App Store build signed with
+# the App Store Connect API key (Xcode manages the distribution certificate
+# and profiles), a check of the package, and the upload to App Store
+# Connect for TestFlight. Started by pushing a tag ios-v<version>-<n>.
+#
+# Repository secrets: IOS_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the
+# .p8 file's contents), FABRICLINK_DEFAULT_SERVER (built-in client API
+# address), and the test node's SPIKE_* secrets used by ios.yml.
+name: ios-release
+
+on:
+  push:
+    tags: ['ios-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+
+jobs:
+  test:
+    uses: ./.github/workflows/ios.yml
+    secrets: inherit
+
+  testflight:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          d=$RUNNER_TEMP/tools; mkdir -p $d
+          curl -sSLo $d/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $d/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q $d/xcodegen.zip -d $d
+          echo "XCODEGEN=$d/xcodegen/bin/xcodegen" >> $GITHUB_ENV
+          echo "XCODE_ID=$(xcodebuild -version | tr '\n' ' ' | tr -c 'A-Za-z0-9.' '-')" >> $GITHUB_ENV
+
+      # Built and cached by the test job on the same runner image.
+      - name: OpenVPN3 xcframework
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/ovpn3/out
+          key: ovpn3-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/build.sh', 'ios/ovpn3/CMakeLists.txt', 'ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**', 'ios/ovpn3/src/**') }}
+          fail-on-cache-miss: true
+
+      - name: App Store build
+        env:
+          FL_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          FL_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FL_BUILD_NUMBER: ${{ github.run_number }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          export ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey.p8
+          mkdir -p $RUNNER_TEMP/asc && printf '%s\n' "$ASC_KEY_P8" > $ASC_KEY_PATH
+          ios/build.sh release > $RUNNER_TEMP/release.log 2>&1 || { grep -E "error|Error" $RUNNER_TEMP/release.log | sort -u | head -40; exit 1; }
+          grep -E "\.ipa" $RUNNER_TEMP/release.log | tail -1
+
+      # The package holds the built-in production address and nothing of the
+      # test setup: no test node address, test password or UI test mode.
+      - name: Check the package
+        env:
+          FL_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
+          VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+        run: |
+          ipa=$(ls ios/build/release/ipa/*.ipa)
+          echo "package size: $(( $(stat -f %z "$ipa") / 1024 / 1024 )) MiB"
+          x=$RUNNER_TEMP/ipa; rm -rf $x && mkdir -p $x && unzip -q "$ipa" -d $x
+          find $x -type f -print0 | xargs -0 strings -a > $RUNNER_TEMP/strings.txt
+          app=$(ls -d $x/Payload/*.app)
+          test "$(plutil -extract FLDefaultServer raw "$app/Info.plist")" = "$FL_DEFAULT_SERVER" || { echo "built-in server missing"; exit 1; }
+          bad=$RUNNER_TEMP/bad.txt; umask 077
+          printf '%s\n' "$PROFILE" | awk '$1=="remote"{print $2}' > $bad
+          printf '%s\n' "$VPN_PASSWORD" -FLUITest example.invalid >> $bad
+          if grep -qF -f $bad $RUNNER_TEMP/strings.txt; then echo "the package contains test data"; exit 1; fi
+          echo "package check passed"
+
+      - name: Upload to App Store Connect
+        env:
+          FL_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          export ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey.p8
+          ios/build.sh upload > $RUNNER_TEMP/upload.log 2>&1 || { grep -vE "^\s*$" $RUNNER_TEMP/upload.log | tail -40; exit 1; }
+          grep -iE "upload|succeeded|EXPORT" $RUNNER_TEMP/upload.log | tail -5
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

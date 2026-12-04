@@ -10,6 +10,7 @@ on:
   pull_request:
     paths: [ios/**, .github/workflows/ios.yml]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
