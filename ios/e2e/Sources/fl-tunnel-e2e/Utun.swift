@@ -51,7 +51,13 @@ final class Utun {
                 var buf = [UInt8](repeating: 0, count: 65536)
                 while true {
                     let n = read(from, &buf, buf.count)
-                    if n <= 0 { if n < 0 && errno == EINTR { continue }; return }
+                    if n < 0 && (errno == EAGAIN || errno == EINTR) {
+                        // The wrapper's end of the socket pair is non-blocking (shared by our dup).
+                        var p = pollfd(fd: from, events: Int16(POLLIN), revents: 0)
+                        _ = poll(&p, 1, 1000)
+                        continue
+                    }
+                    if n <= 0 { return }
                     _ = write(to, buf, n)
                 }
             }
