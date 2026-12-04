@@ -78,6 +78,9 @@ func (m *Manager) launch(s *session) (o outcome) {
 	args = append(args, "--auth-retry", "none", "--auth-user-pass",
 		"--management-query-passwords", "--management-hold", "--suppress-timestamps")
 	args = append(args, ep.args...)
+	if ipv6Enabled() {
+		args = append(args, ipv6BlockArgs...)
+	}
 	if s.noDCO {
 		args = append(args, "--disable-dco")
 	}
@@ -346,3 +349,24 @@ func parseDevice(line string) (iface, driver string) {
 	}
 	return "", ""
 }
+
+// ipv6BlockArgs keep IPv6 from leaving outside the VPN. The servers push an
+// IPv4-only tunnel (redirect-gateway def1), which leaves IPv6 on the local
+// network of a dual-stack host. IPv6 is routed into the tunnel (the routes
+// `redirect-gateway ipv6` adds, without touching the IPv4 flags the server
+// pushes) on a unique-local placeholder address, and answered there with
+// "no route" so applications fall back to IPv4 at once. With DCO the packets
+// bypass block-ipv6 and are dropped by the server instead.
+var ipv6BlockArgs = []string{
+	"--ifconfig-ipv6", "fd3c:1e5a:9b47::2/64", "fd3c:1e5a:9b47::1",
+	"--route-ipv6", "::/3",
+	"--route-ipv6", "2000::/4",
+	"--route-ipv6", "3000::/4",
+	"--route-ipv6", "fc00::/7",
+	"--block-ipv6",
+}
+
+// ipv6Enabled reports whether the host can use IPv6 at all; when it cannot,
+// nothing leaks and OpenVPN could not configure the placeholder address.
+// A variable for tests.
+var ipv6Enabled = hostIPv6Enabled
