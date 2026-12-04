@@ -85,6 +85,16 @@ jobs:
           if grep -qF -f $bad $RUNNER_TEMP/strings.txt; then echo "the package contains test data"; exit 1; fi
           echo "package check passed"
 
+      # For the ICP filing: SHA-1 and public key of the signing certificate
+      # (public data, in every copy of the app; the certificate name is not printed).
+      - name: Signing certificate
+        run: |
+          app=$(ls -d $RUNNER_TEMP/ipa/Payload/*.app)
+          c=$RUNNER_TEMP/cert; rm -rf $c && mkdir -p $c && (cd $c && codesign -d --extract-certificates "$app" 2>/dev/null)
+          openssl x509 -inform DER -in $c/codesign0 -noout -fingerprint -sha1
+          openssl x509 -inform DER -in $c/codesign0 -noout -enddate
+          openssl x509 -inform DER -in $c/codesign0 -noout -pubkey
+
       - name: Upload to App Store Connect
         env:
           FL_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
