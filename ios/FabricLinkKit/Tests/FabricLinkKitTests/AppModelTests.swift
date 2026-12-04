@@ -355,7 +355,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(api.calls.isEmpty) // not onboarded: nothing to refresh
         try await signIn(m)
         let before = api.calls.count
-        try await Task.sleep(nanoseconds: 350_000_000)
+        // At least two more refreshes (polled: CI machines are slow).
+        let deadline = Date().addingTimeInterval(5)
+        while api.calls.count < before + 2 && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertGreaterThanOrEqual(api.calls.count, before + 2)
     }
 
@@ -371,7 +373,8 @@ final class AppModelTests: XCTestCase {
         s.rxRate = 2048
         s.txRate = 512
         tunnel.status = s
-        try await Task.sleep(nanoseconds: 200_000_000)
+        let first = Date().addingTimeInterval(5)
+        while m.samples.isEmpty && Date() < first { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertFalse(m.samples.isEmpty)
         XCTAssertEqual(m.samples.last, RateSample(rx: 2048, tx: 512))
         // The window fills up and stays at chartSeconds (polled: CI machines are slow).
