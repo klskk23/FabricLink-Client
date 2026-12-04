@@ -21,12 +21,17 @@ enum NetworkSettings {
             ip.excludedRoutes = s.excludedRoutes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
             ns.ipv4Settings = ip
         }
+        // A full IPv4 tunnel without any IPv6 from the server: iOS would send
+        // IPv6 outside the VPN, so IPv6 is captured too (Android blocks such a
+        // family by default).
+        let v6Missing = s.addresses.allSatisfy { !$0.ipv6 } && s.routes.allSatisfy { !$0.ipv6 }
+        let captureV6 = s.rerouteIPv6 || s.blockIPv6 || (s.rerouteIPv4 && v6Missing)
         var v6 = s.addresses.filter(\.ipv6)
-        if v6.isEmpty && (s.rerouteIPv6 || s.blockIPv6) { v6 = [FLIPPrefix(address: placeholderV6, prefixLength: 128, ipv6: true)] }
+        if v6.isEmpty && captureV6 { v6 = [FLIPPrefix(address: placeholderV6, prefixLength: 128, ipv6: true)] }
         if !v6.isEmpty {
             let ip = NEIPv6Settings(addresses: v6.map(\.address), networkPrefixLengths: v6.map { NSNumber(value: $0.prefixLength) })
             var routes = s.routes.filter(\.ipv6).map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
-            if s.rerouteIPv6 || s.blockIPv6 { routes.append(.default()) }
+            if captureV6 { routes.append(.default()) }
             ip.includedRoutes = routes
             ip.excludedRoutes = s.excludedRoutes.filter(\.ipv6).map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
             ns.ipv6Settings = ip
