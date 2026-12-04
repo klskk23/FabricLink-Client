@@ -68,6 +68,8 @@ public final class UsageReporter: @unchecked Sendable {
     private let allowHTTP: Bool
 
     private let lock = NSLock()
+    /// Serializes registration (load, register, save) and forgetting.
+    private let credLock = NSLock()
     private var current: UsageTarget?
     private var off = false
     private var key: String?
@@ -222,6 +224,8 @@ public final class UsageReporter: @unchecked Sendable {
 
     /// The device id and token for `t`, registering first; nil when the server has reporting off.
     private func credentials(_ t: UsageTarget) throws -> (device: String, token: String)? {
+        credLock.lock()
+        defer { credLock.unlock() }
         var all = store.load()
         let k = Self.credKey(t)
         if let c = all[k], let d = c["device"], let tok = c["token"] { return (d, tok) }
@@ -264,12 +268,14 @@ public final class UsageReporter: @unchecked Sendable {
     /// The device that connected to `node` as this account around `lostAt` (when
     /// the tunnel was lost), or nil. Polls for up to ~6 s: a device that just
     /// connected reports so ~3 s after it is up.
-    public func tookOver(node: String, lostAt: Int64, sleep: (Int64) -> Void = { Thread.sleep(forTimeInterval: Double($0) / 1000) }) -> UsageConflict? {
+    public func tookOver(node: String, lostAt: Int64, sleep: (Int64) -> Void = { Thread.sleep(forTimeInterval: Double($0) / 1000) },
+                         stopped: () -> Bool = { false }) -> UsageConflict? {
         guard let t = currentTarget(), !isOff else { return nil }
         let start = clock()
         for at in Self.kickPollsMs {
             let wait = at - (clock() - start)
             if wait > 0 { sleep(wait) }
+            if stopped() { return nil }
             do {
                 if let c = try conflicts(t, node: node).first(where: { $0.startedAt > lostAt - 2 * 60_000 }) { return c }
             } catch {
@@ -280,6 +286,8 @@ public final class UsageReporter: @unchecked Sendable {
     }
 
     private func forget(_ t: UsageTarget) {
+        credLock.lock()
+        defer { credLock.unlock() }
         var all = store.load()
         all.removeValue(forKey: Self.credKey(t))
         store.save(all)

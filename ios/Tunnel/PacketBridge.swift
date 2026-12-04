@@ -7,7 +7,8 @@ import NetworkExtension
 final class PacketBridge: @unchecked Sendable {
     private let flow: NEPacketTunnelFlow
     private let queue = DispatchQueue(label: "fabriclink.packets")
-    private var fd: Int32 = -1 // guarded by queue
+    private var fd: Int32 = -1 // guarded by queue; our duplicate
+    private var fdSource: Int32 = -1 // the core's descriptor it duplicates
     private var source: DispatchSourceRead?
     private var reading = false
 
@@ -16,11 +17,17 @@ final class PacketBridge: @unchecked Sendable {
     /// Starts forwarding to and from `fd` (the core's current socket pair end).
     func attach(_ fd: Int32) {
         queue.sync {
-            guard fd != self.fd else { return }
+            guard fd != self.fdSource else { return }
             source?.cancel()
-            self.fd = fd
-            let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            // Our own copy: the core closes its descriptor when its session ends,
+            // possibly before the read source has finished cancelling.
+            let mine = dup(fd)
+            guard mine >= 0 else { return }
+            self.fdSource = fd
+            self.fd = mine
+            let src = DispatchSource.makeReadSource(fileDescriptor: mine, queue: queue)
             src.setEventHandler { [weak self] in self?.drainSocket() }
+            src.setCancelHandler { close(mine) }
             src.resume()
             source = src
             if !reading {
@@ -36,6 +43,7 @@ final class PacketBridge: @unchecked Sendable {
             source?.cancel()
             source = nil
             fd = -1
+            fdSource = -1
         }
     }
 

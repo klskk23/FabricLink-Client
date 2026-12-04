@@ -59,7 +59,10 @@ final class OpenVPNEngine: NSObject, Engine, FLOpenVPNClientDelegate, @unchecked
             failure = error
             done.signal()
         }
-        done.wait()
+        if done.wait(timeout: .now() + 15) == .timedOut {
+            listener?.onLog("fabriclink: applying the tunnel settings timed out")
+            return false
+        }
         if let failure {
             listener?.onLog("fabriclink: tunnel settings rejected: \(failure.localizedDescription)")
             return false

@@ -17,6 +17,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let networks = NetworkChangeTracker()
     private let lock = NSLock()
     private var startCompletion: ((Error?) -> Void)?
+    private var stopping = false
+    private lazy var marker = FailureMarker(store: Keychain(accessGroup: AppInfo.keychainGroup))
+    private var markerKey = ""
     private var usage: UsageReporter?
     private var usageTimer: DispatchSourceTimer?
     private let usageQueue = DispatchQueue(label: "fabriclink.usage")
@@ -30,6 +33,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
         guard let password = Keychain(accessGroup: AppInfo.keychainGroup).get(cfg.passwordAccount) else {
             completionHandler(TunnelError("no_credentials", "no saved password").nsError)
+            return
+        }
+        // A permanent failure of this profile, account and password is not retried
+        // by a system-started (on-demand) connection; connecting from the app clears it.
+        markerKey = FailureMarker.key(profile: cfg.profile, username: cfg.username, password: password)
+        if let e = marker.failure(for: markerKey) {
+            log.add("fabriclink: not connecting: the last attempt failed with \(e.code); connect from the app to try again")
+            completionHandler(e.nsError)
             return
         }
         lock.withLock { startCompletion = completionHandler }
@@ -53,18 +64,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         log.add("fabriclink: stopping (reason \(reason.rawValue))")
+        lock.withLock { stopping = true }
         pathMonitor.cancel()
-        supervisor.disconnect()
-        _ = supervisor.waitIdle(timeout: 10)
-        // Report the session's end before the extension goes away (best effort).
-        usageTimer?.cancel()
-        if let u = usage {
-            usageQueue.sync {
-                u.step()
-                u.upload()
+        // Off the provider's queue, which delivers the tunnel settings' completion.
+        DispatchQueue.global().async { [self] in
+            supervisor.disconnect()
+            _ = supervisor.waitIdle(timeout: 8)
+            // Report the session's end before the extension goes away (best effort, at most 3 s).
+            usageTimer?.cancel()
+            if let u = usage {
+                let done = DispatchSemaphore(value: 0)
+                usageQueue.async {
+                    u.step()
+                    u.upload()
+                    done.signal()
+                }
+                _ = done.wait(timeout: .now() + 3)
             }
+            completionHandler()
         }
-        completionHandler()
     }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
@@ -87,8 +105,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         case .connected:
             finishStart(nil)
         case .failed:
-            let e = (st.error ?? TunnelError("openvpn_error", "connection failed"))
-                .nsError(log: ProviderLogs(session: session, entries: log.tail(100)))
+            let failure = st.error ?? TunnelError("openvpn_error", "connection failed")
+            marker.record(failure, key: markerKey)
+            let e = failure.nsError(log: ProviderLogs(session: session, entries: log.tail(100)))
             if !finishStart(e) { cancelTunnelWithError(e) }
         case .idle:
             finishStart(TunnelError("not_connected", "disconnected").nsError)
@@ -109,8 +128,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                               device: DeviceInfo.usageDevice(systemID: systemID(keychain), clientVersion: AppInfo.version),
                               store: KeychainUsageStore(keychain: keychain), log: { [log] in log.add($0) })
         usage = u
-        supervisor.takeOverCheck = { node, lost in
-            u.tookOver(node: node.id, lostAt: lost).map {
+        supervisor.takeOverCheck = { [weak self] node, lost in
+            u.tookOver(node: node.id, lostAt: lost, stopped: { self?.lock.withLock { self?.stopping } ?? true }).map {
                 TunnelError("in_use_elsewhere", "the account connected to this node on another device", detail: $0.name)
             }
         }

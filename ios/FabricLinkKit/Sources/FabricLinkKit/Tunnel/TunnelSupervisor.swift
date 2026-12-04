@@ -79,7 +79,9 @@ public final class TunnelSupervisor: @unchecked Sendable {
 
     /// The underlying network changed (e.g. Wi-Fi to cellular): reconnect now.
     public func networkChanged() {
-        let e: Engine? = lock.withLock { session.flatMap { $0.stopped ? nil : $0.engine } }
+        // While the take-over check holds the core paused, a reconnect would
+        // resume it; the check's own resume reconnects anyway.
+        let e: Engine? = lock.withLock { session.flatMap { $0.stopped || $0.checking ? nil : $0.engine } }
         guard let e else { return }
         logf("network changed; reconnecting")
         e.reconnect()
@@ -242,9 +244,11 @@ public final class TunnelSupervisor: @unchecked Sendable {
         let previous: Session?
         let done = Latch()
         private let stopSignal = Latch()
+        private let stopLock = NSLock()
+        private var _stopped = false
+        var stopped: Bool { stopLock.withLock { _stopped } }
         // The following are guarded by the owner's lock.
         var engine: Engine?
-        private(set) var stopped = false
         var fatal: TunnelError?
         var coreConnected = false
         var reachedConnected = false
@@ -264,11 +268,15 @@ public final class TunnelSupervisor: @unchecked Sendable {
         }
 
         func requestStop() {
-            let e: Engine? = owner.withLock {
-                if stopped { return nil }
-                stopped = true
-                return engine
+            let (first, e): (Bool, Engine?) = owner.withLock {
+                let first = stopLock.withLock { () -> Bool in
+                    let f = !_stopped
+                    _stopped = true
+                    return f
+                }
+                return (first, engine)
             }
+            guard first else { return }
             stopSignal.signal()
             e?.stop()
         }

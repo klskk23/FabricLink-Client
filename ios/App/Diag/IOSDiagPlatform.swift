@@ -238,6 +238,12 @@ final class DarwinProber: Prober, @unchecked Sendable {
         }
     }
 
+    /// Every ICMP socket receives every reply; ours carry our identifier. Darwin
+    /// keeps the identifier for IPv4 (verified); IPv6 is matched by sequence only.
+    private func ours(_ echo: [UInt8]) -> Bool {
+        v6 || (echo.count >= 6 && (Int(echo[4]) << 8 | Int(echo[5])) == id)
+    }
+
     private func handle(_ packet: [UInt8], from: String?) {
         var icmp = packet
         var replyTTL: Int?
@@ -252,7 +258,7 @@ final class DarwinProber: Prober, @unchecked Sendable {
         let type = icmp[0]
         let echoReply: UInt8 = v6 ? 129 : 0
         if type == echoReply {
-            guard let seq = Icmp.replySeq(v6: v6, icmp), from == nil || from == dstText else { return }
+            guard ours(icmp), let seq = Icmp.replySeq(v6: v6, icmp), from == nil || from == dstText else { return }
             complete(seq, .reply, from: dstText, ttl: replyTTL)
             return
         }
@@ -270,7 +276,7 @@ final class DarwinProber: Prober, @unchecked Sendable {
             guard inner.count >= ihl + 8 else { return }
             inner = Array(inner[ihl...])
         }
-        guard let seq = Icmp.requestSeq(v6: v6, inner) else { return }
+        guard ours(inner), let seq = Icmp.requestSeq(v6: v6, inner) else { return }
         complete(seq, type == exceeded ? .ttlExceeded : .unreachable, from: from, ttl: nil)
     }
 }

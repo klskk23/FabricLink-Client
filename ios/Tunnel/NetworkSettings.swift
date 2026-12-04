@@ -7,7 +7,11 @@ enum NetworkSettings {
     static func make(_ s: FLTunnelSettings) -> NEPacketTunnelNetworkSettings {
         let ns = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: s.remoteAddress ?? "127.0.0.1")
 
-        let v4 = s.addresses.filter { !$0.ipv6 }
+        // A family that is redirected or blocked needs its default route in the
+        // tunnel even without an address of that family, or its traffic would
+        // leave outside the VPN; a placeholder address carries the route.
+        var v4 = s.addresses.filter { !$0.ipv6 }
+        if v4.isEmpty && (s.rerouteIPv4 || s.blockIPv4) { v4 = [FLIPPrefix(address: placeholderV4, prefixLength: 32, ipv6: false)] }
         if !v4.isEmpty {
             let ip = NEIPv4Settings(addresses: v4.map(\.address), subnetMasks: v4.map { mask($0.prefixLength) })
             var routes = s.routes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
@@ -17,7 +21,8 @@ enum NetworkSettings {
             ip.excludedRoutes = s.excludedRoutes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
             ns.ipv4Settings = ip
         }
-        let v6 = s.addresses.filter(\.ipv6)
+        var v6 = s.addresses.filter(\.ipv6)
+        if v6.isEmpty && (s.rerouteIPv6 || s.blockIPv6) { v6 = [FLIPPrefix(address: placeholderV6, prefixLength: 128, ipv6: true)] }
         if !v6.isEmpty {
             let ip = NEIPv6Settings(addresses: v6.map(\.address), networkPrefixLengths: v6.map { NSNumber(value: $0.prefixLength) })
             var routes = s.routes.filter(\.ipv6).map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
@@ -39,6 +44,10 @@ enum NetworkSettings {
         if s.mtu > 0 { ns.mtu = NSNumber(value: s.mtu) }
         return ns
     }
+
+    /// RFC 7600's IPv4 dummy address and a unique-local IPv6 address.
+    static let placeholderV4 = "192.0.0.8"
+    static let placeholderV6 = "fd00::8"
 
     /// Dotted subnet mask for an IPv4 prefix length.
     static func mask(_ prefix: Int) -> String {

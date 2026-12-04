@@ -193,6 +193,8 @@ final class UsageReporterTests: XCTestCase {
         let recentMs = UsageReporter.parseTime(recent)
         f.conflicts = #"[{"name":"MacBook","platform":"macos","started_at":"\#(recent)"}]"#
         XCTAssertEqual(s.reporter.tookOver(node: "node-1", lostAt: recentMs - 2_000, sleep: noSleep)?.name, "MacBook")
+        // Stopping ends the check before the next poll.
+        XCTAssertNil(s.reporter.tookOver(node: "node-1", lostAt: recentMs - 2_000, sleep: noSleep, stopped: { true }))
         s.target = nil
         XCTAssertNil(s.reporter.tookOver(node: "node-1", lostAt: lost, sleep: noSleep))
     }

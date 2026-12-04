@@ -1,6 +1,7 @@
 // OpenVPN3 Core ClientAPI behind the Objective-C interface in FLOpenVPN.h.
 #import "FLOpenVPN.h"
 
+#include <atomic>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -72,6 +73,20 @@ class Client : public ClientAPI::OpenVPNClient {
     __weak FLOpenVPNClient *owner = nil;
     FLTunnelSettings *pending = nil;
     int coreFD = -1;
+    /// stop() before the core accepts calls from other threads is lost; the
+    /// request is kept and carried out on the core thread (events, clock ticks).
+    std::atomic<bool> stopRequested{false};
+
+    void requestStop() {
+        stopRequested = true;
+        stop();
+    }
+
+    void stopIfRequested() {
+        if (stopRequested) stop();
+    }
+
+    void clock_tick() override { stopIfRequested(); }
 
     bool tun_builder_new() override {
         pending = [FLTunnelSettings new];
@@ -141,7 +156,10 @@ class Client : public ClientAPI::OpenVPNClient {
     bool socket_protect(openvpn_io::detail::socket_type, std::string, bool) override { return true; }
     bool pause_on_connection_timeout() override { return false; }
 
-    void event(const ClientAPI::Event &ev) override { [owner fl_event:ev]; }
+    void event(const ClientAPI::Event &ev) override {
+        stopIfRequested();
+        [owner fl_event:ev];
+    }
     void acc_event(const ClientAPI::AppCustomControlMessageEvent &) override {}
     void log(const ClientAPI::LogInfo &li) override { [owner fl_log:li.text]; }
     void external_pki_cert_request(ClientAPI::ExternalPKICertRequest &req) override {
@@ -189,6 +207,7 @@ class Client : public ClientAPI::OpenVPNClient {
     cfg.disableClientCert = true;  // FabricLink profiles authenticate with username/password only
     cfg.compressionMode = "asym";  // the servers push `comp-lzo no`, rejected in the default mode
     cfg.tunPersist = true;         // keep the tunnel (and its routes) across reconnects: no leak meanwhile
+    cfg.clockTickMS = 500;         // carries out a stop requested before the core took calls
     ClientAPI::EvalConfig ev = _client->eval_config(cfg);
     return ev.error ? S(ev.message) : nil;
 }
@@ -202,11 +221,12 @@ class Client : public ClientAPI::OpenVPNClient {
 }
 
 - (FLConnectResult *)connect {
+    if (_client->stopRequested) return [[FLConnectResult alloc] initWithError:NO status:@"" message:@"stopped"];
     ClientAPI::Status st = _client->connect();
     return [[FLConnectResult alloc] initWithError:st.error status:S(st.status) message:S(st.message)];
 }
 
-- (void)stop { _client->stop(); }
+- (void)stop { _client->requestStop(); }
 - (void)pause:(NSString *)reason { _client->pause(reason.UTF8String); }
 - (void)resume { _client->resume(); }
 - (void)reconnectAfter:(NSInteger)seconds { _client->reconnect((int)seconds); }

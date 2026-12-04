@@ -31,6 +31,10 @@ final class VPNController: TunnelControl {
     /// The failure that ended the last session (until the next connect).
     private var failure: TunnelError?
     private var failedNode: Node?
+    /// Changes with each session: status replies of an earlier one are dropped.
+    private var generation = 0
+    private var loading: Task<Void, Never>?
+    private let marker = FailureMarker(store: Keychain(accessGroup: AppInfo.keychainGroup))
 
     init() {
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -39,8 +43,11 @@ final class VPNController: TunnelControl {
         poller = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
-        Task { await load() }
+        loading = Task { await load() }
     }
+
+    /// Every change to the configuration waits for the saved one to be loaded (no duplicate).
+    private func loaded() async { await loading?.value }
 
     private func load() async {
         let all = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
@@ -60,6 +67,12 @@ final class VPNController: TunnelControl {
             if !stopping { readFailure() }
             stopping = false
             provider = nil
+            generation += 1
+        }
+        // A new session (also one the system started on demand) replaces an old failure.
+        if (now == .connecting || now == .connected) && (was == .disconnected || was == .invalid) {
+            failure = nil
+            failedNode = nil
         }
         recompute()
         poll()
@@ -116,10 +129,11 @@ final class VPNController: TunnelControl {
     private func poll() {
         guard let session, [.connecting, .connected, .reasserting, .disconnecting].contains(system),
               let msg = try? JSONEncoder().encode(ProviderRequest.status) else { return }
+        let gen = generation
         try? session.sendProviderMessage(msg) { [weak self] data in
             let st = data.flatMap { try? JSONDecoder().decode(TunnelStatus.self, from: $0) }
             Task { @MainActor in
-                guard let self, let st else { return }
+                guard let self, let st, gen == self.generation else { return }
                 self.provider = st
                 self.recompute()
             }
@@ -173,6 +187,9 @@ final class VPNController: TunnelControl {
     }
 
     func connect(_ config: TunnelConfig, autoConnect: Bool) async throws {
+        await loaded()
+        // Connecting from the app tries again after a permanent failure.
+        marker.clear()
         let m = manager ?? NETunnelProviderManager()
         try configure(m, config)
         setOnDemand(m, autoConnect)
@@ -181,6 +198,7 @@ final class VPNController: TunnelControl {
         failedNode = nil
         provider = nil
         stopping = false
+        generation += 1
         do {
             try m.connection.startVPNTunnel()
         } catch {
@@ -190,6 +208,7 @@ final class VPNController: TunnelControl {
     }
 
     func disconnect() async {
+        await loaded()
         guard let m = manager else { return }
         if m.isOnDemandEnabled {
             m.isOnDemandEnabled = false
@@ -210,6 +229,8 @@ final class VPNController: TunnelControl {
     }
 
     func setAutoConnect(_ on: Bool, config: TunnelConfig?) async throws {
+        await loaded()
+        if on { marker.clear() }
         let m: NETunnelProviderManager
         if let cur = manager {
             m = cur
@@ -224,6 +245,7 @@ final class VPNController: TunnelControl {
     }
 
     func update(_ config: TunnelConfig) async {
+        await loaded()
         guard let m = manager, configuredConfig != config else { return }
         try? configure(m, config)
         try? await save(m)
@@ -234,6 +256,8 @@ final class VPNController: TunnelControl {
     }
 
     func remove() async {
+        await loaded()
+        marker.clear()
         try? await manager?.removeFromPreferences()
         manager = nil
         failure = nil

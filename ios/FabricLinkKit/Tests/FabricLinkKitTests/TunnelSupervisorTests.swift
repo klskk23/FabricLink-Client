@@ -237,6 +237,24 @@ final class TunnelSupervisorTests: XCTestCase {
         XCTAssertEqual(checks.value, 3)
     }
 
+    func testNoNetworkReconnectDuringTheTakeOverCheck() {
+        let release = DispatchSemaphore(value: 0)
+        m.takeOverCheck = { _, _ in release.wait(); return nil }
+        m.connect(req, factory: host.factory)
+        let e = host.engine(0)
+        e.event("CONNECTED")
+        e.event("RECONNECTING")
+        waitUntil { e.paused == 1 }
+        // A reconnect now would resume the paused core while the check runs.
+        m.networkChanged()
+        XCTAssertEqual(e.reconnects, 0)
+        release.signal()
+        waitUntil { e.resumed == 1 }
+        e.event("CONNECTED")
+        m.networkChanged()
+        XCTAssertEqual(e.reconnects, 1)
+    }
+
     func testTakenOverWhenTheCoreEndsIsNotRestarted() {
         m.takeOverCheck = { _, _ in TunnelError("in_use_elsewhere", "taken over", detail: "OLD-PC") }
         m.connect(req, factory: host.factory)
