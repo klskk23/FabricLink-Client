@@ -1,10 +1,14 @@
 # iOS release: the full iOS CI (ios.yml), then an App Store build signed with
-# the App Store Connect API key (Xcode manages the distribution certificate
-# and profiles), a check of the package, and the upload to App Store
-# Connect for TestFlight. Started by pushing a tag ios-v<version>-<n>.
+# FabricLink's own Apple Distribution certificate (the one in the ICP filing)
+# and its App Store profiles, a check of the package and of the signer, and
+# the upload to App Store Connect (API key) for TestFlight. Started by
+# pushing a tag ios-v<version>-<n>.
 #
 # Repository secrets: IOS_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the
-# .p8 file's contents), FABRICLINK_DEFAULT_SERVER (built-in client API
+# .p8 file's contents), IOS_DIST_P12_BASE64 and IOS_DIST_P12_PASSWORD (the
+# certificate and its key), IOS_PROFILE_APP_BASE64 and
+# IOS_PROFILE_TUNNEL_BASE64 (App Store profiles "FabricLink App Store" and
+# "FabricLink Tunnel App Store"), FABRICLINK_DEFAULT_SERVER (built-in client API
 # address), and the test node's SPIKE_* secrets used by ios.yml.
 name: ios-release
 
@@ -50,6 +54,38 @@ jobs:
           key: ovpn3-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/build.sh', 'ios/ovpn3/CMakeLists.txt', 'ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**', 'ios/ovpn3/src/**') }}
           fail-on-cache-miss: true
 
+      # FabricLink's own Apple Distribution certificate (the one in the ICP
+      # filing) in a temporary keychain, and its App Store profiles.
+      - name: Signing certificate and profiles
+        env:
+          P12: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          PROFILE_APP: ${{ secrets.IOS_PROFILE_APP_BASE64 }}
+          PROFILE_TUNNEL: ${{ secrets.IOS_PROFILE_TUNNEL_BASE64 }}
+        run: |
+          umask 077
+          kc=$RUNNER_TEMP/signing.keychain-db; kcpw=$(openssl rand -hex 16)
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          printf '%s' "$P12" | base64 -D > $RUNNER_TEMP/dist.p12
+          security import $RUNNER_TEMP/dist.p12 -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          rm -f $RUNNER_TEMP/dist.p12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          sha1=$(security find-identity -v -p codesigning "$kc" | awk '/Apple Distribution/ {print $2; exit}')
+          [ -n "$sha1" ] || { echo "no Apple Distribution identity"; exit 1; }
+          echo "FL_SIGN_CERT=$sha1" >> $GITHUB_ENV
+          echo "signing certificate SHA-1: $sha1"
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"
+            for p in "$PROFILE_APP" "$PROFILE_TUNNEL"; do
+              f=$RUNNER_TEMP/p.mobileprovision; printf '%s' "$p" | base64 -D > $f
+              uuid=$(security cms -D -i $f | plutil -extract UUID raw -)
+              cp $f "$d/$uuid.mobileprovision"
+            done
+          done
+
       - name: App Store build
         env:
           FL_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
@@ -92,6 +128,8 @@ jobs:
           app=$(ls -d $RUNNER_TEMP/ipa/Payload/*.app)
           c=$RUNNER_TEMP/cert; rm -rf $c && mkdir -p $c && (cd $c && codesign -d --extract-certificates "$app" 2>/dev/null)
           openssl x509 -inform DER -in $c/codesign0 -noout -fingerprint -sha1
+          signer=$(openssl x509 -inform DER -in $c/codesign0 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
+          [ "$signer" = "$FL_SIGN_CERT" ] || { echo "signed with an unexpected certificate"; exit 1; }
           openssl x509 -inform DER -in $c/codesign0 -noout -enddate
           openssl x509 -inform DER -in $c/codesign0 -noout -pubkey
 
@@ -105,6 +143,8 @@ jobs:
           ios/build.sh upload > $RUNNER_TEMP/upload.log 2>&1 || { grep -vE "^\s*$" $RUNNER_TEMP/upload.log | tail -40; exit 1; }
           grep -iE "upload|succeeded|EXPORT" $RUNNER_TEMP/upload.log | tail -5
 
-      - name: Remove the key
+      - name: Remove the keys
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+        run: |
+          rm -rf "$RUNNER_TEMP/asc"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

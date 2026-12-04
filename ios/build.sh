@@ -36,13 +36,33 @@ case $mode in
     ;;
   release|upload)
     # App Store build: archive (Release), export the .ipa (release) or
-    # upload it to App Store Connect (upload, after release). Signing is
-    # managed by Xcode: with ASC_KEY_PATH/ASC_KEY_ID/ASC_ISSUER_ID (App Store
-    # Connect API key, CI) or the account logged into Xcode (Mac).
+    # upload it to App Store Connect (upload, after release).
+    # Signing: with FL_SIGN_CERT (SHA-1 of FabricLink's own Apple Distribution
+    # certificate, in the keychain) and its App Store profiles installed,
+    # manual signing with that certificate (CI; the certificate is the one
+    # in the ICP filing). Without it, Xcode-managed signing.
+    # ASC_KEY_PATH/ASC_KEY_ID/ASC_ISSUER_ID: App Store Connect API key (CI);
+    # otherwise the account logged into Xcode.
     : "${FL_TEAM_ID:?set FL_TEAM_ID}"
     auth=(-allowProvisioningUpdates)
     if [ -n "${ASC_KEY_PATH:-}" ]; then
       auth+=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "${ASC_KEY_ID:?}" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?}")
+    fi
+    app_profile="FabricLink App Store"; tunnel_profile="FabricLink Tunnel App Store"
+    if [ -n "${FL_SIGN_CERT:-}" ]; then
+      signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$FL_SIGN_CERT"
+        FL_PROFILE_APP="$app_profile" FL_PROFILE_TUNNEL="$tunnel_profile")
+      archive_auth=()
+      export_signing="<key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>$FL_SIGN_CERT</string>
+  <key>provisioningProfiles</key><dict>
+    <key>com.fancywan.fabriclink</key><string>$app_profile</string>
+    <key>com.fancywan.fabriclink.tunnel</key><string>$tunnel_profile</string>
+  </dict>"
+    else
+      signing=()
+      archive_auth=("${auth[@]}")
+      export_signing="<key>signingStyle</key><string>automatic</string>"
     fi
     out="$here/build/release"
     options() { # export options for destination $1 (export or upload)
@@ -53,7 +73,7 @@ case $mode in
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$1</string>
   <key>teamID</key><string>$FL_TEAM_ID</string>
-  <key>signingStyle</key><string>automatic</string>
+  $export_signing
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
@@ -62,10 +82,10 @@ PLIST
     if [ "$mode" = release ]; then
       rm -rf "$out" && mkdir -p "$out"
       xcodebuild "${common[@]}" -destination 'generic/platform=iOS' -configuration Release \
-        DEVELOPMENT_TEAM="$FL_TEAM_ID" "${auth[@]}" -archivePath "$out/FabricLink.xcarchive" archive -quiet
+        DEVELOPMENT_TEAM="$FL_TEAM_ID" ${signing[@]+"${signing[@]}"} ${archive_auth[@]+"${archive_auth[@]}"} -archivePath "$out/FabricLink.xcarchive" archive -quiet
       options export
       xcodebuild -exportArchive -archivePath "$out/FabricLink.xcarchive" -exportOptionsPlist "$out/export-export.plist" \
-        -exportPath "$out/ipa" "${auth[@]}" -quiet
+        -exportPath "$out/ipa" ${archive_auth[@]+"${archive_auth[@]}"} -quiet
       ls -l "$out/ipa"/*.ipa
     else
       [ -d "$out/FabricLink.xcarchive" ] || { echo "run ios/build.sh release first" >&2; exit 1; }
@@ -87,7 +107,7 @@ PLIST
       register=(-allowProvisioningDeviceRegistration)
     fi
     xcodebuild "${common[@]}" -destination "$dest" -configuration Debug \
-      DEVELOPMENT_TEAM="$FL_TEAM_ID" -allowProvisioningUpdates "${register[@]}" build -quiet
+      DEVELOPMENT_TEAM="$FL_TEAM_ID" -allowProvisioningUpdates ${register[@]+"${register[@]}"} build -quiet
     if [ "$mode" = install ]; then
       xcrun devicectl device install app --device "$dev" "$here/build/dd/Build/Products/Debug-iphoneos/FabricLink.app"
     fi
