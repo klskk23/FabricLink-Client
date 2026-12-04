@@ -16,3 +16,4 @@ ovpn3/build/
 ovpn3/out/
 # Xcode build products (ios/build.sh)
 build/
+e2e/.build/

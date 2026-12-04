@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds FLOpenVPN.xcframework: OpenVPN3 Core's ClientAPI with the
 # Objective-C wrapper, merged with OpenSSL and lz4 from vcpkg (pinned
-# baseline), for iPhone (arm64) and the simulator (arm64).
+# baseline), for iPhone (arm64), the simulator (arm64) and macOS (arm64,
+# used only by the tunnel core's end-to-end test).
 # Needs Xcode and VCPKG_ROOT (a bootstrapped vcpkg checkout); vcpkg fetches
 # cmake and ninja itself when they are missing.
 # Output: ios/ovpn3/out/FLOpenVPN.xcframework, ios/ovpn3/out/VERSION
@@ -24,16 +25,17 @@ tool() { # path to a tool, fetched by vcpkg when not installed
 CMAKE=$(tool cmake); NINJA=$(tool ninja)
 
 libs=()
-for sdk in iphoneos iphonesimulator; do
+for sdk in iphoneos iphonesimulator macosx; do
   case $sdk in
-    iphoneos) triplet=arm64-ios-fl ;;
-    iphonesimulator) triplet=arm64-ios-simulator-fl ;;
+    iphoneos) triplet=arm64-ios-fl; sys=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0) ;;
+    iphonesimulator) triplet=arm64-ios-simulator-fl; sys=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0) ;;
+    # macOS: only for the tunnel core's end-to-end test (ios/e2e), not shipped.
+    macosx) triplet=arm64-osx-fl; sys=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0) ;;
   esac
   b="$here/build/$sdk"
   "$CMAKE" -S "$here" -B "$b" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+    "${sys[@]}" -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
     -DVCPKG_TARGET_TRIPLET=$triplet -DVCPKG_OVERLAY_TRIPLETS="$here/triplets" \
     -DVCPKG_OVERLAY_PORTS="$src/deps/vcpkg-ports" -DVCPKG_MANIFEST_DIR="$here" \

@@ -1,5 +1,5 @@
 # OpenVPN3 Core ClientAPI plus the Objective-C wrapper (src/FLOpenVPN.*) as a
-# static library for iOS. build.sh merges it with OpenSSL and lz4 into
+# static library for iOS (and macOS, for the tunnel core's end-to-end test). build.sh merges it with OpenSSL and lz4 into
 # FLOpenVPN.xcframework.
 cmake_minimum_required(VERSION 3.22)
 project(flopenvpn CXX OBJCXX)
@@ -27,6 +27,11 @@ target_include_directories(FLOpenVPN PRIVATE "${OVPN3_DIR}" "${OVPN3_DIR}/client
 # The definitions OpenVPN3's own cmake/findcoredeps.cmake sets (it needs
 # pkg-config, which this build avoids).
 target_compile_definitions(FLOpenVPN PRIVATE ASIO_STANDALONE USE_ASIO HAVE_LZ4 USE_OPENSSL ASIO_NO_DEPRECATED)
+# macOS (the CI end-to-end test of the tunnel core): the same tun builder
+# interface as on iOS instead of the core's own utun handling.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  target_compile_definitions(FLOpenVPN PRIVATE USE_TUN_BUILDER)
+endif()
 target_link_libraries(FLOpenVPN PRIVATE asio::asio lz4::lz4 OpenSSL::SSL OpenSSL::Crypto)
 target_compile_options(FLOpenVPN PRIVATE -fobjc-arc -fvisibility=hidden
   -Wno-deprecated-declarations -Wno-enum-enum-conversion)
