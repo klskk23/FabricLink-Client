@@ -1,4 +1,5 @@
 import Darwin
+import FabricLinkKit
 import Foundation
 import NetworkExtension
 
@@ -11,6 +12,13 @@ final class PacketBridge: @unchecked Sendable {
     private var fdSource: Int32 = -1 // the core's descriptor it duplicates
     private var source: DispatchSourceRead?
     private var reading = false
+    private var reject = false // guarded by queue
+
+    /// Answer IPv6 from the system with "no route" instead of passing it to the core.
+    var rejectIPv6: Bool {
+        get { queue.sync { reject } }
+        set { queue.sync { reject = newValue } }
+    }
 
     init(flow: NEPacketTunnelFlow) { self.flow = flow }
 
@@ -52,7 +60,17 @@ final class PacketBridge: @unchecked Sendable {
             guard let self else { return }
             self.queue.async {
                 if self.fd >= 0 {
-                    for (p, proto) in zip(packets, protocols) { self.send(p, family: proto.int32Value) }
+                    var replies: [Data] = []
+                    for (p, proto) in zip(packets, protocols) {
+                        if self.reject && proto.int32Value == AF_INET6 {
+                            if let r = Ipv6Reject.reply(to: [UInt8](p)) { replies.append(Data(r)) }
+                            continue
+                        }
+                        self.send(p, family: proto.int32Value)
+                    }
+                    if !replies.isEmpty {
+                        self.flow.writePackets(replies, withProtocols: replies.map { _ in NSNumber(value: AF_INET6) })
+                    }
                 }
                 self.readFlow()
             }

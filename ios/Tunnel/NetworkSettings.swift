@@ -21,11 +21,10 @@ enum NetworkSettings {
             ip.excludedRoutes = s.excludedRoutes.filter { !$0.ipv6 }.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: mask($0.prefixLength)) }
             ns.ipv4Settings = ip
         }
-        // A full IPv4 tunnel without any IPv6 from the server: iOS would send
-        // IPv6 outside the VPN, so IPv6 is captured too (Android blocks such a
-        // family by default).
-        let v6Missing = s.addresses.allSatisfy { !$0.ipv6 } && s.routes.allSatisfy { !$0.ipv6 }
-        let captureV6 = s.rerouteIPv6 || s.blockIPv6 || (s.rerouteIPv4 && v6Missing)
+        // No IPv6 from the server: iOS would send IPv6 outside the VPN, so it is
+        // routed into the tunnel and refused there (`rejectsIPv6`), as Android
+        // blocks such a family and the desktop uses --block-ipv6.
+        let captureV6 = s.rerouteIPv6 || s.blockIPv6 || rejectsIPv6(s)
         var v6 = s.addresses.filter(\.ipv6)
         if v6.isEmpty && captureV6 { v6 = [FLIPPrefix(address: placeholderV6, prefixLength: 128, ipv6: true)] }
         if !v6.isEmpty {
@@ -49,6 +48,9 @@ enum NetworkSettings {
         if s.mtu > 0 { ns.mtu = NSNumber(value: s.mtu) }
         return ns
     }
+
+    /// The server gave no IPv6 address: the tunnel answers IPv6 with "no route".
+    static func rejectsIPv6(_ s: FLTunnelSettings) -> Bool { !s.addresses.contains(where: \.ipv6) }
 
     /// RFC 7600's IPv4 dummy address and a unique-local IPv6 address.
     static let placeholderV4 = "192.0.0.8"

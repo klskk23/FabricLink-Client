@@ -67,6 +67,7 @@ final class OpenVPNEngine: NSObject, Engine, FLOpenVPNClientDelegate, @unchecked
             listener?.onLog("fabriclink: tunnel settings rejected: \(failure.localizedDescription)")
             return false
         }
+        bridge.rejectIPv6 = NetworkSettings.rejectsIPv6(settings)
         applied(Self.info(settings))
         return true
     }
