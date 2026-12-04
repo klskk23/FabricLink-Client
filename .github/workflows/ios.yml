@@ -1,0 +1,73 @@
+# iOS: OpenVPN3 xcframework (cached by its pinned sources), FabricLinkKit
+# unit tests and the simulator build.
+name: ios
+
+on:
+  push:
+    branches: [main, m6]
+    paths: [ios/**, .github/workflows/ios.yml, desktop/app/src-tauri/tauri.conf.json]
+  pull_request:
+    paths: [ios/**, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+  # vcpkg at the baseline pinned in ios/ovpn3/vcpkg.json.
+  VCPKG_COMMIT: ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          d=$RUNNER_TEMP/tools; mkdir -p $d
+          curl -sSLo $d/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $d/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q $d/xcodegen.zip -d $d
+          echo "XCODEGEN=$d/xcodegen/bin/xcodegen" >> $GITHUB_ENV
+          echo "XCODE_ID=$(xcodebuild -version | tr '\n' ' ' | tr -c 'A-Za-z0-9.' '-')" >> $GITHUB_ENV
+
+      - name: OpenVPN3 xcframework (cached by its pinned sources)
+        id: ovpn3-cache
+        uses: actions/cache@v4
+        with:
+          path: ios/ovpn3/out
+          key: ovpn3-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/build.sh', 'ios/ovpn3/CMakeLists.txt', 'ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**', 'ios/ovpn3/src/**') }}
+
+      - name: vcpkg binary cache
+        if: steps.ovpn3-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**') }}
+
+      - name: Build the xcframework
+        if: steps.ovpn3-cache.outputs.cache-hit != 'true'
+        run: |
+          v=$RUNNER_TEMP/vcpkg
+          git init -q $v && git -C $v fetch -q --depth 1 https://github.com/microsoft/vcpkg.git $VCPKG_COMMIT
+          git -C $v checkout -q FETCH_HEAD
+          $v/bootstrap-vcpkg.sh -disableMetrics >/dev/null
+          VCPKG_ROOT=$v ios/ovpn3/build.sh > $RUNNER_TEMP/ovpn3.log 2>&1 || { tail -60 $RUNNER_TEMP/ovpn3.log; exit 1; }
+          grep -c "warning:" $RUNNER_TEMP/ovpn3.log || true
+          cat ios/ovpn3/out/VERSION
+
+      - name: Unit tests
+        working-directory: ios/FabricLinkKit
+        run: |
+          swift test > $RUNNER_TEMP/test.log 2>&1 || { grep -E "error|failed" $RUNNER_TEMP/test.log | head -40; exit 1; }
+          grep -E "Executed [0-9]+ tests" $RUNNER_TEMP/test.log | tail -1
+
+      - name: Simulator build (no warnings)
+        run: |
+          ios/build.sh sim > $RUNNER_TEMP/sim.log 2>&1 || { grep -E "error:" $RUNNER_TEMP/sim.log | sort -u | head -40; exit 1; }
+          if grep -E "^/.*(warning):" $RUNNER_TEMP/sim.log | sort -u | grep .; then exit 1; fi
