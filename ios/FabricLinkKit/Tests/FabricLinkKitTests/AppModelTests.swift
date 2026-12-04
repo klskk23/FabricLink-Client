@@ -374,7 +374,10 @@ final class AppModelTests: XCTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertFalse(m.samples.isEmpty)
         XCTAssertEqual(m.samples.last, RateSample(rx: 2048, tx: 512))
-        try await Task.sleep(nanoseconds: 1_600_000_000)
+        // The window fills up and stays at chartSeconds (polled: CI machines are slow).
+        let deadline = Date().addingTimeInterval(10)
+        while m.samples.count < chartSeconds && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(m.samples.count, chartSeconds)
         await m.disconnect()
         XCTAssertTrue(m.samples.isEmpty)

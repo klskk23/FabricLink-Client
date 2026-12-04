@@ -1,5 +1,5 @@
 # iOS: OpenVPN3 xcframework (cached by its pinned sources), FabricLinkKit
-# unit tests and the simulator build.
+# unit tests, the simulator build and the UI tests (fake server and tunnel).
 name: ios
 
 on:
@@ -36,16 +36,18 @@ jobs:
           echo "XCODEGEN=$d/xcodegen/bin/xcodegen" >> $GITHUB_ENV
           echo "XCODE_ID=$(xcodebuild -version | tr '\n' ' ' | tr -c 'A-Za-z0-9.' '-')" >> $GITHUB_ENV
 
+      # Restored and saved separately: the caches are kept even when a later step fails.
       - name: OpenVPN3 xcframework (cached by its pinned sources)
         id: ovpn3-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ios/ovpn3/out
           key: ovpn3-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/build.sh', 'ios/ovpn3/CMakeLists.txt', 'ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**', 'ios/ovpn3/src/**') }}
 
       - name: vcpkg binary cache
+        id: vcpkg-cache
         if: steps.ovpn3-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/vcpkg/archives
           key: vcpkg-${{ env.XCODE_ID }}-${{ hashFiles('ios/ovpn3/vcpkg.json', 'ios/ovpn3/triplets/**') }}
@@ -61,6 +63,20 @@ jobs:
           grep -c "warning:" $RUNNER_TEMP/ovpn3.log || true
           cat ios/ovpn3/out/VERSION
 
+      - name: Save the xcframework
+        if: steps.ovpn3-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ios/ovpn3/out
+          key: ${{ steps.ovpn3-cache.outputs.cache-primary-key }}
+
+      - name: Save the vcpkg binary cache
+        if: steps.ovpn3-cache.outputs.cache-hit != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
       - name: Unit tests
         working-directory: ios/FabricLinkKit
         run: |
@@ -71,3 +87,12 @@ jobs:
         run: |
           ios/build.sh sim > $RUNNER_TEMP/sim.log 2>&1 || { grep -E "error:" $RUNNER_TEMP/sim.log | sort -u | head -40; exit 1; }
           if grep -E "^/.*(warning):" $RUNNER_TEMP/sim.log | sort -u | grep .; then exit 1; fi
+
+      - name: UI tests (simulator, fake server and tunnel)
+        run: |
+          ios/build.sh uitest > $RUNNER_TEMP/uitest.log 2>&1 || {
+            grep -E "error:|Failing tests|^\s+FabricLink|TEST FAILED" $RUNNER_TEMP/uitest.log | sort -u | head -40
+            r=$(ls -td ios/build/uitest-*.xcresult | head -1)
+            xcrun xcresulttool get test-results tests --path "$r" | grep -E '"name" : "(Failed|.*failed|.*Failed)' | head -20
+            exit 1; }
+          grep -E "TEST SUCCEEDED|Executed" $RUNNER_TEMP/uitest.log | tail -2 || true

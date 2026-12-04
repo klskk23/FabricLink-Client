@@ -18,6 +18,9 @@ public struct ProfileNode: Codable, Equatable, Sendable {
     public let type: String
     public let config: String
     public let updatedAt: String
+    public init(id: String, name: String, type: String, config: String, updatedAt: String) {
+        self.id = id; self.name = name; self.type = type; self.config = config; self.updatedAt = updatedAt
+    }
 }
 
 public struct Profiles: Equatable, Sendable {
@@ -26,6 +29,9 @@ public struct Profiles: Equatable, Sendable {
     public let migrationBaseURL: String?
     /// Whether this enterprise asks clients to report usage.
     public let telemetry: Bool
+    public init(enterprise: String, nodes: [ProfileNode], migrationBaseURL: String?, telemetry: Bool) {
+        self.enterprise = enterprise; self.nodes = nodes; self.migrationBaseURL = migrationBaseURL; self.telemetry = telemetry
+    }
 }
 
 /// Client API (api/openapi.yaml): POST {base}/client/v1/profiles.

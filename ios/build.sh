@@ -3,6 +3,7 @@
 #   ios/build.sh sim       build for the simulator (no signing)
 #   ios/build.sh device    build signed for a device (Xcode automatic signing)
 #   ios/build.sh install   build for and install on the connected iPhone
+#   ios/build.sh uitest    UI tests on an iPhone simulator (app in UI test mode)
 # Local settings come from ios/build.env (not committed):
 #   FL_TEAM_ID=...          Apple team for signing
 #   FL_DEFAULT_SERVER=...   built-in client API address (optional)
@@ -23,6 +24,13 @@ case $mode in
     xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \
       CODE_SIGNING_ALLOWED=NO build -quiet
     ;;
+  uitest)
+    # UI tests on the first available iPhone simulator.
+    sim=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
+    [ -n "$sim" ] || { echo "no iPhone simulator" >&2; exit 1; }
+    xcodebuild "${common[@]}" -destination "id=$sim" -configuration Debug \
+      CODE_SIGNING_ALLOWED=NO -resultBundlePath "$here/build/uitest-$(date +%s).xcresult" test -quiet
+    ;;
   device|install)
     : "${FL_TEAM_ID:?set FL_TEAM_ID in ios/build.env}"
     dest='generic/platform=iOS'
@@ -41,5 +49,5 @@ case $mode in
       xcrun devicectl device install app --device "$dev" "$here/build/dd/Build/Products/Debug-iphoneos/FabricLink.app"
     fi
     ;;
-  *) echo "usage: $0 sim|device|install" >&2; exit 2 ;;
+  *) echo "usage: $0 sim|uitest|device|install" >&2; exit 2 ;;
 esac

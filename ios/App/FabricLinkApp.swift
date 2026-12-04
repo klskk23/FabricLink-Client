@@ -16,6 +16,12 @@ struct FabricLinkApp: App {
         _diag = StateObject(wrappedValue: DiagnosticsModel(vpn: tunnel))
         let keychain = Keychain(accessGroup: AppInfo.keychainGroup)
         // Asks before connecting whether another device of the account is on the node (at most 3 s).
+        #if DEBUG
+        if UITestMode.on {
+            _model = StateObject(wrappedValue: UITestMode.model())
+            return
+        }
+        #endif
         let usage = UsageReporter(status: { TunnelStatus() }, target: { nil }, http: URLSessionUsageHTTP(timeout: 3),
                                   device: DeviceInfo.usageDevice(systemID: systemID(keychain), clientVersion: AppInfo.version),
                                   store: KeychainUsageStore(keychain: keychain))

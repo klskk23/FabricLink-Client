@@ -11,3 +11,8 @@ Tunnel/Info.plist
 Tunnel/FabricLinkTunnel.entitlements
 # Local build settings (team ID, default server): never committed
 build.env
+# OpenVPN3 build tree and the xcframework (ios/ovpn3/build.sh)
+ovpn3/build/
+ovpn3/out/
+# Xcode build products (ios/build.sh)
+build/

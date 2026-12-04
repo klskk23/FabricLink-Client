@@ -18,6 +18,7 @@ struct SettingsView: View {
                     Button(L("settings_switch_account")) { switching = true }
                     Button(busy ? L("settings_signing_out") : L("settings_sign_out"), role: .destructive) { confirmSignOut = true }
                         .disabled(busy)
+                        .accessibilityIdentifier("sign-out")
                 }
                 Section(L("settings_connection")) {
                     Toggle(L("settings_auto_connect"), isOn: Binding(get: { model.state.autoConnect }, set: { on in
@@ -45,6 +46,7 @@ struct SettingsView: View {
                 Button(L("settings_sign_out_confirm"), role: .destructive) {
                     run($busy, $error) { await model.logout() }
                 }
+                .accessibilityIdentifier("sign-out-confirm")
                 Button(L("common_cancel"), role: .cancel) {}
             }
         }

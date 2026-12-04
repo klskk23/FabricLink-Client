@@ -97,3 +97,30 @@ targets:
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
         keychain-access-groups: [$(AppIdentifierPrefix)com.fancywan.fabriclink.shared]
+  # Simulator UI tests of the main flows, against the app's UI test mode
+  # (fake server and tunnel; see App/UITestMode.swift).
+  FabricLinkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: FabricLink
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fancywan.fabriclink.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: FabricLink
+        # XCTest itself requires iOS 17; the app stays on iOS 16.
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  FabricLink:
+    build:
+      targets:
+        FabricLink: all
+    test:
+      config: Debug
+      targets: [FabricLinkUITests]
+    archive:
+      config: Release

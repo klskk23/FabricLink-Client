@@ -49,6 +49,7 @@ struct OnboardingView: View {
             Button(action: next) {
                 Text(busy ? L("onboarding_checking") : L("onboarding_next")).frame(maxWidth: .infinity)
             }
+            .accessibilityIdentifier("onboarding-next")
             .buttonStyle(.borderedProminent).controlSize(.large)
             .disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
         }
@@ -66,6 +67,7 @@ struct OnboardingView: View {
                 .focused($focus, equals: .user)
                 .submitLabel(.next)
                 .onSubmit { focus = .password }
+                .accessibilityIdentifier("username")
             PasswordField(title: L("password"), text: $password)
                 .textFieldStyle(.roundedBorder)
                 .focused($focus, equals: .password)
@@ -82,6 +84,7 @@ struct OnboardingView: View {
                 Button(action: finish) {
                     Text(busy ? L("onboarding_saving") : L("onboarding_finish")).frame(minWidth: 120)
                 }
+                .accessibilityIdentifier("onboarding-finish")
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(busy || username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             }
