@@ -186,6 +186,9 @@ jobs:
           echo "$st" | python3 -c 'import json,sys; s=json.load(sys.stdin); print("state=%s driver=%s interface=%s" % (s["state"], s.get("driver"), s.get("interface")))'
           route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "1.1.1.1 not via utun"; exit 1; }
           nc -z -G 5 1.1.1.1 443 || { echo "no TCP 443 through the tunnel"; exit 1; }
+          # The servers push no IPv6: IPv6 goes into the tunnel and is refused there.
+          route -n get -inet6 2606:4700:4700::1111 | grep -q 'interface: utun' || { echo "IPv6 not routed into the tunnel"; exit 1; }
+          nc -6 -z -G 3 2606:4700:4700::1111 443 2>&1 | head -2 || true
           sleep 3
           $FL/flctl status | python3 -c 'import json,sys; s=json.load(sys.stdin); print("rx_bytes=%d" % s["rx_bytes"]); sys.exit(0 if s["rx_bytes"] > 0 else 1)'
           # Pushed DNS is applied while connected.
@@ -198,6 +201,7 @@ jobs:
           dns > $d/dns-after.txt; echo "dns after: $(masked < $d/dns-after.txt)"
           cmp -s $d/dns-before.txt $d/dns-after.txt || { echo "DNS not restored"; exit 1; }
           ! route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "tunnel route left behind"; exit 1; }
+          ! route -n get -inet6 2606:4700:4700::1111 2>/dev/null | grep -q 'interface: utun' || { echo "IPv6 tunnel route left behind"; exit 1; }
           ! pgrep -x openvpn || { echo "openvpn still running"; exit 1; }
 
       - name: Recovery after the service is killed while connected

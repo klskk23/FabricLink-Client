@@ -84,6 +84,31 @@ func launches(t *testing.T, dir string) [][]string {
 	}
 }
 
+// IPv6 is routed into the tunnel and blocked there when the host has IPv6,
+// without the IPv4 redirect-gateway flags (the server's push decides IPv4).
+func TestIPv6Blocked(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			saved := ipv6Enabled
+			ipv6Enabled = func() bool { return enabled }
+			defer func() { ipv6Enabled = saved }()
+			m, dir := newTestManager(t, "ok")
+			connect(t, m, fakePass)
+			waitState(t, m, Connected, nil)
+			args := launches(t, dir)[0]
+			got := strings.Join(args, " ")
+			want := "--ifconfig-ipv6 fd3c:1e5a:9b47::2/64 fd3c:1e5a:9b47::1 --route-ipv6 ::/3 --route-ipv6 2000::/4 --route-ipv6 3000::/4 --route-ipv6 fc00::/7 --block-ipv6"
+			if strings.Contains(got, want) != enabled || slices.Contains(args, "--redirect-gateway") {
+				t.Fatalf("args: %v", args)
+			}
+			if _, err := m.Disconnect(alice, false); err != nil {
+				t.Fatal(err)
+			}
+			waitState(t, m, Idle, nil)
+		})
+	}
+}
+
 func TestConnectDisconnect(t *testing.T) {
 	m, dir := newTestManager(t, "ok")
 	connect(t, m, fakePass)

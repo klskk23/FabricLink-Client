@@ -179,6 +179,11 @@ jobs:
           "route to 1.1.1.1 via interface $($route.InterfaceAlias)"
           if ($route.InterfaceAlias -notmatch 'OpenVPN') { throw "1.1.1.1 is not routed through the tunnel" }
           if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) { throw "no TCP 443 through the tunnel" }
+          # The servers push no IPv6: IPv6 goes into the tunnel and is refused there.
+          $r6 = Find-NetRoute -RemoteIPAddress 2606:4700:4700::1111 -ErrorAction SilentlyContinue | Select-Object -First 1
+          "IPv6 route via interface $($r6.InterfaceAlias)"
+          if ($r6.InterfaceAlias -notmatch 'OpenVPN') { throw "IPv6 is not routed into the tunnel" }
+          ping.exe -6 -n 1 -w 3000 2606:4700:4700::1111 | Select-Object -Skip 1 -First 2
           Start-Sleep 3
           $st = & $fl status | ConvertFrom-Json
           "rx_bytes=$($st.rx_bytes) tx_bytes=$($st.tx_bytes)"
@@ -189,6 +194,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "did not disconnect" }
           $route = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1
           if ($route.InterfaceAlias -match 'OpenVPN') { throw "tunnel route left behind" }
+          $r6 = Find-NetRoute -RemoteIPAddress 2606:4700:4700::1111 -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($r6.InterfaceAlias -match 'OpenVPN') { throw "IPv6 tunnel route left behind" }
           if (Get-Process openvpn -ErrorAction SilentlyContinue) { throw "openvpn still running" }
 
       - name: The app starts

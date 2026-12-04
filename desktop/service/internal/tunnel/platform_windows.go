@@ -34,6 +34,20 @@ func defaultOpenVPN() string {
 // platformArgs: no scripts at all.
 func platformArgs() []string { return []string{"--script-security", "1"} }
 
+// hostIPv6Enabled: false when IPv6 is disabled on all non-tunnel interfaces
+// (DisabledComponents bit 0x10, included in the common 0xFF), which also
+// covers the VPN adapter: OpenVPN could not set its IPv6 address, and the
+// local network has no IPv6 to leak through.
+func hostIPv6Enabled() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters`, registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("DisabledComponents")
+	return err != nil || v&0x10 == 0
+}
+
 // runDirSDDL: SYSTEM and Administrators only, not inherited from ProgramData
 // (which lets ordinary users read and create files).
 const runDirSDDL = "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"

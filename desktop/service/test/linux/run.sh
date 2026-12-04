@@ -31,8 +31,19 @@ r=$(code 65534 status)
 check "nobody is rejected" test "$r" = "3 forbidden"
 check "denied directive is refused" test "$(code alice connect /work/denied.ovpn /work/creds.txt)" = "3 profile_rejected"
 
+# A dual-stack network: a global IPv6 address and default route on a dummy
+# interface (the servers push no IPv6). Connected, IPv6 must go into the
+# tunnel and be refused there, not leave through this network.
+v6=2606:4700:4700::1111
+ip link add dummy0 type dummy && ip link set dummy0 up && ip -6 addr add 2001:db8:1::2/64 dev dummy0 nodad &&
+  ip -6 route add default via 2001:db8:1::1 dev dummy0
+check "ipv6: local route before connecting" bash -c "ip -6 route get $v6 | grep -q 'dev dummy0'"
+
 as alice flctl connect /work/profile.ovpn /work/creds.txt >/dev/null
 check "alice connects" wait_state connected 60
+check "ipv6: placeholder address on tun0" bash -c "ip -6 addr show dev tun0 | grep -q 'fd3c:1e5a:9b47::2/64'"
+check "ipv6: routed into the tunnel" bash -c "ip -6 route get $v6 | grep -q 'dev tun0'"
+check "ipv6: refused at once (no route)" bash -c "timeout 5 ping -6 -c 1 -W 3 $v6 2>&1 | grep -q 'Destination unreachable'"
 st=$(as alice flctl status)
 check "status reports tunnel" test "$(jq -r '.is_owner and (.tunnel_ip|length>0) and .interface=="tun0" and .driver=="tun"' <<<"$st")" = true
 check "route 1.1.1.1 via tun0" bash -c "ip route get 1.1.1.1 | grep -q 'dev tun0'"
@@ -62,6 +73,7 @@ check "ping after reconnect" bash -c "ping -c 3 -W 3 -q 1.1.1.1 >/dev/null"
 as alice flctl disconnect >/dev/null
 check "disconnects" wait_state idle 30
 check "route removed" bash -c "! ip route get 1.1.1.1 | grep -q 'dev tun0'"
+check "ipv6: local route again after disconnecting" bash -c "ip -6 route get $v6 | grep -q 'dev dummy0'"
 check "no OpenVPN left" bash -c "! pgrep -x openvpn"
 check "run dir empty" bash -c "[ -z \"\$(ls -A /run/fabriclink)\" ]"
 
