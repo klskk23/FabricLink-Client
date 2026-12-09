@@ -84,6 +84,9 @@ type Config struct {
 	// error ends the session instead (another device of the same account
 	// took over a one-client node). It should return within about ten seconds.
 	BeforeReconnect func(owner Owner, node Node, lost time.Time) *ipc.Error
+	// CreateTAP adds a TAP-Windows6 adapter when OpenVPN finds none free
+	// (Windows, without DCO).
+	CreateTAP func() error
 }
 
 // LaunchHooks add options to one OpenVPN launch and follow its process.
@@ -116,6 +119,7 @@ type session struct {
 	profile    string
 	user, pass string
 	noDCO      bool
+	tapCreated bool
 	stop       chan struct{}
 	stopOnce   sync.Once
 	done       chan struct{}
@@ -148,6 +152,10 @@ func NewManager(cfg Config) *Manager {
 			d := time.Second << min(n-1, 5) // 1s, 2s, 4s ... 32s
 			return min(d, 30*time.Second)
 		}
+	}
+	if cfg.CreateTAP == nil {
+		openvpn := cfg.OpenVPN
+		cfg.CreateTAP = func() error { return createTAP(openvpn) }
 	}
 	if cfg.StopTimeout == 0 {
 		cfg.StopTimeout = 10 * time.Second
@@ -318,6 +326,18 @@ func (m *Manager) run(s *session) {
 			m.mu.Unlock()
 			m.logf("server pushes compression settings that DCO cannot handle; retrying without DCO")
 			continue
+		case o.noTAP && !s.tapCreated:
+			// Once per session: a second miss means the new adapter is not
+			// usable either, and retrying would not change that.
+			s.tapCreated = true
+			if err := m.cfg.CreateTAP(); err != nil {
+				final = ipc.Errorf("tap_unavailable", "no TAP-Windows6 adapter is free and none could be created: "+err.Error())
+				break
+			}
+			m.logf("no TAP-Windows6 adapter was free; created one")
+			continue
+		case o.noTAP:
+			final = ipc.Errorf("tap_unavailable", "no TAP-Windows6 adapter is free")
 		default:
 			attempt++
 			if o.armed && m.cfg.BeforeReconnect != nil {

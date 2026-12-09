@@ -31,7 +31,8 @@ func TestMain(m *testing.M) {
 // fake scenario control, set per test through the environment:
 //
 //	FAKE_DIR       records args-<n>.json per launch
-//	FAKE_SCENARIO  ok | compress | crash-once | options | hang
+//	FAKE_SCENARIO  ok | compress | compress-notap | crash-once | options | hang
+//	               (compress-notap: without DCO, no TAP adapter until FAKE_DIR/tap exists)
 const (
 	fakeUser = "alice"
 	fakePass = `pa"ss\word`
@@ -141,12 +142,19 @@ func fakeOpenVPN() int {
 				fmt.Println("Exiting due to fatal error")
 				return 1
 			}
-			if scenario == "compress" && !noDCO {
+			if strings.HasPrefix(scenario, "compress") && !noDCO {
 				fmt.Println("DCO version: 2.8.2")
 				fmt.Println("ERROR: " + compressionRejected)
 				continue
 			}
 			fmt.Println("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,route-gateway 10.8.0.1,ifconfig 10.8.0.6 255.255.255.0'")
+			if _, err := os.Stat(filepath.Join(dir, "tap")); scenario == "compress-notap" && os.IsNotExist(err) {
+				fmt.Println("open_tun")
+				fmt.Println("create_adapter: could not talk to service: The handle is invalid.   [6]")
+				fmt.Println("All tap-windows6 adapters on this system are currently in use or disabled.")
+				fmt.Println("Exiting due to fatal error")
+				return 1
+			}
 			fmt.Println("TUN/TAP device tun9 opened")
 			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
 			if (scenario == "restart-once" && !restarted) || (scenario == "restart-retry" && restarts < 2) {

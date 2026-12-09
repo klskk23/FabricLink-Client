@@ -258,6 +258,7 @@
     "unsupported_auth": "The server asked for a sign-in method FabricLink doesn’t support. Contact your administrator.",
     "openvpn_options": "The server configuration couldn’t be applied. Contact your administrator.",
     "openvpn_missing": "OpenVPN wasn’t found. Reinstall FabricLink.",
+    "tap_unavailable": "No TAP adapter is available, and one couldn’t be created. Make sure OpenVPN’s TAP-Windows6 driver is installed.",
     "connection_lost": "The connection was lost.",
     "not_connected": "The VPN isn’t connected.",
     "internal": "Something went wrong.",
