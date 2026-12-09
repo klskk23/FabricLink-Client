@@ -24,6 +24,11 @@ var errOpenVPNMissing = errors.New("OpenVPN is not installed")
 // compression framing it cannot apply (FancyWAN pushes `comp-lzo no`).
 const compressionRejected = "server pushed compression settings that are not allowed"
 
+// tapUnavailable is OpenVPN's message on Windows when no TAP-Windows6 adapter
+// is free. OpenVPN 2.7 only creates one through its interactive service,
+// which the FabricLink service does not use.
+const tapUnavailable = "All tap-windows6 adapters on this system are currently in use or disabled"
+
 var (
 	devBracket = regexp.MustCompile(`device \[([^\]]+)\] opened`)                  // Windows TAP / DCO
 	devPlain   = regexp.MustCompile(`(?:TUN/TAP device|Opened utun device) (\S+)`) // Linux / macOS
@@ -34,6 +39,7 @@ type outcome struct {
 	connected       bool
 	authFailed      bool
 	compression     bool
+	noTAP           bool
 	unsupportedAuth string
 	optionsError    string
 	startErr        error
@@ -142,6 +148,8 @@ func (m *Manager) launch(s *session) (o outcome) {
 			case strings.Contains(line, compressionRejected):
 				o.compression = true
 				stopLocal()
+			case strings.Contains(line, tapUnavailable):
+				o.noTAP = true
 			case strings.Contains(line, "Options error:"):
 				if o.optionsError == "" {
 					o.optionsError = strings.TrimSpace(line)

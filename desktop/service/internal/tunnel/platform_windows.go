@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -9,8 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -29,6 +32,23 @@ func defaultOpenVPN() string {
 		}
 	}
 	return filepath.Join(os.Getenv("ProgramFiles"), "OpenVPN", "bin", "openvpn.exe")
+}
+
+// createTAP adds a TAP-Windows6 adapter with OpenVPN's tapctl, next to
+// openvpn.exe. It fails when the TAP-Windows6 driver is not installed.
+func createTAP(openvpn string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(openvpn), "tapctl.exe"), "create", "--hwid", `root\tap0901`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("tapctl: %w: %s", err, msg)
+		}
+		return fmt.Errorf("tapctl: %w", err)
+	}
+	return nil
 }
 
 // platformArgs: no scripts at all.

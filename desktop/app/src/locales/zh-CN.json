@@ -256,6 +256,7 @@
     "unsupported_auth": "服务器要求的登录方式 FabricLink 暂不支持，请联系管理员。",
     "openvpn_options": "无法应用服务器配置，请联系管理员。",
     "openvpn_missing": "找不到 OpenVPN，请重新安装 FabricLink。",
+    "tap_unavailable": "没有可用的 TAP 网卡，也无法自动创建。请确认已安装 OpenVPN 的 TAP-Windows6 驱动。",
     "connection_lost": "连接已中断。",
     "not_connected": "VPN 未连接。",
     "internal": "程序出现错误。",

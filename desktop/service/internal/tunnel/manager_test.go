@@ -4,12 +4,14 @@ package tunnel
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +25,11 @@ var alice = Owner{ID: "1001", Name: "alice"}
 
 func newTestManager(t *testing.T, scenario string) (*Manager, string) {
 	t.Helper()
+	return newTestManagerWith(t, scenario, nil)
+}
+
+func newTestManagerWith(t *testing.T, scenario string, adjust func(cfg *Config, dir string)) (*Manager, string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("FAKE_DIR", dir)
 	t.Setenv("FAKE_SCENARIO", scenario)
@@ -32,13 +39,17 @@ func newTestManager(t *testing.T, scenario string) (*Manager, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(run) })
-	m := NewManager(Config{
+	cfg := Config{
 		OpenVPN:     os.Args[0],
 		RunDir:      run,
 		Log:         logbuf.New(500, nil),
 		Backoff:     func(int) time.Duration { return 50 * time.Millisecond },
 		StopTimeout: 500 * time.Millisecond,
-	})
+	}
+	if adjust != nil {
+		adjust(&cfg, dir)
+	}
+	m := NewManager(cfg)
 	t.Cleanup(func() { m.Shutdown(5 * time.Second) })
 	return m, dir
 }
@@ -173,6 +184,46 @@ func TestCompressionFallsBackToTAP(t *testing.T) {
 	waitState(t, m, Connected, nil)
 	if l := launches(t, dir); len(l) != 3 || !slices.Contains(l[2], "--disable-dco") {
 		t.Fatalf("launches after reconnect: %v", l)
+	}
+}
+
+func TestMissingTAPAdapterIsCreatedOnce(t *testing.T) {
+	var created atomic.Int32
+	m, dir := newTestManagerWith(t, "compress-notap", func(cfg *Config, dir string) {
+		cfg.CreateTAP = func() error {
+			created.Add(1)
+			return os.WriteFile(filepath.Join(dir, "tap"), nil, 0o600)
+		}
+	})
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	// DCO refused, no TAP adapter, then connected on the created one.
+	if l := launches(t, dir); len(l) != 3 || created.Load() != 1 {
+		t.Fatalf("%d launches, %d adapters created", len(l), created.Load())
+	}
+}
+
+func TestNoTAPAdapterEndsTheSession(t *testing.T) {
+	for name, create := range map[string]func() error{
+		"create fails":        func() error { return errors.New("tapctl: exit status 1: no driver") },
+		"created, still none": func() error { return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, dir := newTestManagerWith(t, "compress-notap", func(cfg *Config, _ string) { cfg.CreateTAP = create })
+			connect(t, m, fakePass)
+			st := waitState(t, m, Failed, nil)
+			if st.Error == nil || st.Error.Code != "tap_unavailable" {
+				t.Fatalf("error: %+v", st.Error)
+			}
+			time.Sleep(200 * time.Millisecond)
+			want := 2 // DCO, then TAP
+			if name == "created, still none" {
+				want = 3
+			}
+			if n := len(launches(t, dir)); n != want {
+				t.Fatalf("%d launches, want %d", n, want)
+			}
+		})
 	}
 }
 

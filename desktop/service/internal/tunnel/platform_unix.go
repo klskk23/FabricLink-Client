@@ -3,6 +3,7 @@
 package tunnel
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -45,3 +46,6 @@ func newCommand(bin string, args []string) (*exec.Cmd, func(*exec.Cmd) error, fu
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd, func(c *exec.Cmd) error { return c.Process.Signal(syscall.SIGTERM) }, func() {}, nil
 }
+
+// createTAP: TAP-Windows6 adapters exist only on Windows.
+func createTAP(string) error { return errors.New("TAP-Windows6 adapters exist only on Windows") }
