@@ -3,9 +3,12 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage(PrivacyConsent.key) private var consent = ""
 
     var body: some View {
-        if model.state.onboarded {
+        if consent != PrivacyConsent.version {
+            ConsentView()
+        } else if model.state.onboarded {
             TabView {
                 ConnectionView().tabItem { Label(L("nav_connection"), systemImage: "shield.lefthalf.filled") }
                 DiagnosticsView().tabItem { Label(L("nav_diagnostics"), systemImage: "stethoscope") }

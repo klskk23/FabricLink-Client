@@ -10,6 +10,8 @@ enum UITestMode {
 
     @MainActor
     static func model() -> AppModel {
+        // Every UI test starts before the privacy notice.
+        UserDefaults.standard.removeObject(forKey: PrivacyConsent.key)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fl-uitest")
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

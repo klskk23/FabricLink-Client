@@ -9,6 +9,10 @@ final class FabricLinkUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-FLUITest", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+        let agree = app.buttons["consent-agree"]
+        XCTAssertTrue(agree.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["enterprise-code"].exists)
+        agree.tap()
     }
 
     private func onboard(username: String = "alice") {
