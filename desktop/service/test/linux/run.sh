@@ -1,6 +1,8 @@
 #!/bin/bash
-# Runs inside the test container. /secrets holds profile.ovpn and creds.txt
-# (username, password); neither is ever printed. Addresses in output are masked.
+# Runs inside the test container. /secrets holds profile.ovpn, creds.txt
+# (username, password) and target (an address on the node's side that answers
+# ping; the test node does not forward traffic to the internet); none is ever
+# printed. Addresses in output are masked.
 set -uo pipefail
 mask() { sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g'; }
 pass=0; fail=0
@@ -14,8 +16,10 @@ code() { local u=$1; shift; as "$u" flctl "$@" >/dev/null 2>/tmp/err; echo "$? $
 wait_state() { as alice flctl wait "$@" | mask; }
 
 mkdir -p /work && cp /secrets/profile.ovpn /work/profile.ovpn
-# Keep the container's own default route; route one test address through the tunnel.
-printf 'pull-filter ignore "redirect-gateway"\npull-filter ignore "block-outside-dns"\nroute 1.1.1.1 255.255.255.255\n' >> /work/profile.ovpn
+# Keep the container's own default route; route 1.1.1.1 (diagnostics path
+# labels) and the ping target through the tunnel.
+target=$(head -1 /secrets/target)
+printf 'pull-filter ignore "redirect-gateway"\npull-filter ignore "block-outside-dns"\nroute 1.1.1.1 255.255.255.255\nroute %s 255.255.255.255\n' "$target" >> /work/profile.ovpn
 cp /secrets/creds.txt /work/creds.txt
 { head -1 /secrets/creds.txt; echo "definitely-wrong-password"; } > /work/wrong.txt
 cp /work/profile.ovpn /work/denied.ovpn && echo "up /bin/sh" >> /work/denied.ovpn
@@ -47,7 +51,7 @@ check "ipv6: refused at once (no route)" bash -c "timeout 5 ping -6 -c 1 -W 3 $v
 st=$(as alice flctl status)
 check "status reports tunnel" test "$(jq -r '.is_owner and (.tunnel_ip|length>0) and .interface=="tun0" and .driver=="tun"' <<<"$st")" = true
 check "route 1.1.1.1 via tun0" bash -c "ip route get 1.1.1.1 | grep -q 'dev tun0'"
-check "ping through tunnel" bash -c "ping -c 3 -W 3 -q 1.1.1.1 >/dev/null"
+check "ping through tunnel" bash -c "ip route get $target | grep -q 'dev tun0' && ping -c 3 -W 3 -q $target >/dev/null"
 sleep 2
 st=$(as alice flctl status)
 check "traffic counted" test "$(jq -r '.rx_bytes > 0 and .tx_bytes > 0' <<<"$st")" = true
@@ -68,7 +72,7 @@ pkill -9 -x openvpn
 check "reports reconnecting after OpenVPN is killed" wait_state reconnecting 15
 check "reconnects" wait_state connected 90
 check "route 1.1.1.1 via tun0 again" bash -c "ip route get 1.1.1.1 | grep -q 'dev tun0'"
-check "ping after reconnect" bash -c "ping -c 3 -W 3 -q 1.1.1.1 >/dev/null"
+check "ping after reconnect" bash -c "ping -c 3 -W 3 -q $target >/dev/null"
 
 as alice flctl disconnect >/dev/null
 check "disconnects" wait_state idle 30
@@ -90,10 +94,10 @@ sleep 0.5
 FLCTL_TELEMETRY='{"server":"http://127.0.0.1:18080","enterprise":"IT0001"}' as alice flctl connect /work/profile.ovpn /work/creds.txt >/dev/null
 check "connects with usage reporting" wait_state connected 60
 rx0=$(as alice flctl status | jq '.rx_bytes')
-ping -c 40 -i 0.2 -s 1400 -q 1.1.1.1 >/dev/null 2>&1
+ping -c 40 -i 0.2 -s 1400 -q "$target" >/dev/null 2>&1
 # Let a minute boundary pass so at least one full minute is closed.
 sleep $(( 62 - $(date +%S | sed 's/^0//') ))
-ping -c 40 -i 0.2 -s 1400 -q 1.1.1.1 >/dev/null 2>&1
+ping -c 40 -i 0.2 -s 1400 -q "$target" >/dev/null 2>&1
 sleep 2
 rx=$(as alice flctl status | jq '.rx_bytes')
 as alice flctl disconnect >/dev/null
