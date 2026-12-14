@@ -4,7 +4,8 @@
 #   ios/build.sh device    build signed for a device (Xcode automatic signing)
 #   ios/build.sh install   build for and install on the connected iPhone
 #   ios/build.sh uitest    UI tests on an iPhone simulator (app in UI test mode)
-#   ios/build.sh screenshots  App Store screenshots, iPhone 6.9" and iPad 13",
+#   ios/build.sh screenshots  App Store screenshots, iPhone medium (6.3",
+#                          the required size) and large (6.9"), iPad 13",
 #                          English and Chinese (ios/build/screenshots)
 #   ios/build.sh release   App Store archive and .ipa (ios/build/release)
 #   ios/build.sh upload    upload that archive to App Store Connect (TestFlight)
@@ -39,14 +40,15 @@ case $mode in
       -skip-testing:FabricLinkUITests/Screenshots test -quiet
     ;;
   screenshots)
-    # The largest iPhone Pro Max (6.9", 1320x2868) and iPad Pro 13" (2064x2752)
+    # iPhone Pro (medium display, 1206x2622: the size App Store Connect
+    # requires), iPhone Pro Max (large, 1320x2868) and iPad Pro 13" (2064x2752)
     # simulators, with a clean status bar; files named <order>-<screen>.png.
     out="$here/build/screenshots"
     failed=0
     rm -rf "$out" && mkdir -p "$out"
     xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \
       CODE_SIGNING_ALLOWED=NO build-for-testing -quiet
-    for device in "iPhone [0-9]+ Pro Max" "iPad Pro 13-inch"; do
+    for device in "iPhone [0-9]+ Pro" "iPhone [0-9]+ Pro Max" "iPad Pro 13-inch"; do
       sim=$(xcrun simctl list devices available | grep -E "^ +$device " | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
       [ -n "$sim" ] || { echo "no simulator matching $device" >&2; exit 1; }
       name=$(xcrun simctl list devices available | grep "$sim" | sed -E 's/^ +//; s/ \([0-9A-F-]{36}\).*//')
