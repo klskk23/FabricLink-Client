@@ -41,6 +41,7 @@ case $mode in
     # The largest iPhone Pro Max (6.9", 1320x2868) and iPad Pro 13" (2064x2752)
     # simulators, with a clean status bar; files named <order>-<screen>.png.
     out="$here/build/screenshots"
+    failed=0
     rm -rf "$out" && mkdir -p "$out"
     xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \
       CODE_SIGNING_ALLOWED=NO build-for-testing -quiet
@@ -54,8 +55,14 @@ case $mode in
         --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
       for lang in en zh-Hans; do
         r="$out/$lang-$sim.xcresult"
+        ok=1
         TEST_RUNNER_FL_SHOT_LANG=$lang xcodebuild "${common[@]}" -destination "id=$sim" -configuration Debug \
-          CODE_SIGNING_ALLOWED=NO -resultBundlePath "$r" -only-testing:FabricLinkUITests/Screenshots test-without-building -quiet
+          CODE_SIGNING_ALLOWED=NO -resultBundlePath "$r" -only-testing:FabricLinkUITests/Screenshots test-without-building -quiet || ok=0
+        if [ $ok = 0 ]; then
+          echo "screenshots failed on $sim ($lang):"
+          xcrun xcresulttool get test-results tests --path "$r" | grep -E '"name" : ".*(:|failed|Failed)' | head -10
+          failed=1
+        fi
         dir="$out/$name/$lang"; mkdir -p "$dir"
         xcrun xcresulttool export attachments --path "$r" --output-path "$dir"
         # Rename the exported files after the attachment names given by the test.
@@ -76,6 +83,7 @@ PY
     find "$out" -name '*.png' | sort | while read -r f; do
       echo "$f $(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}')"
     done
+    [ $failed = 0 ]
     ;;
   release|upload)
     # App Store build: archive (Release), export the .ipa (release) or

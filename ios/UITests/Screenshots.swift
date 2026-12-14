@@ -37,15 +37,18 @@ final class Screenshots: XCTestCase {
         sleep(25)
         shot("01-connected")
 
-        let tabs = app.tabBars.buttons
-        tabs.element(boundBy: 1).tap()
-        sleep(2)
+        // iPad shows the tabs at the top, not as a tab bar: find them by label.
+        func tab(_ en: String, _ zh: String) {
+            let label = lang == "en" ? en : zh
+            let inBar = app.tabBars.buttons[label]
+            (inBar.exists ? inBar : app.buttons[label].firstMatch).tap()
+            sleep(2)
+        }
+        tab("Diagnostics", "诊断")
         shot("02-diagnostics")
-        tabs.element(boundBy: 3).tap()
-        sleep(2)
+        tab("Settings", "设置")
         shot("03-settings")
-        tabs.element(boundBy: 2).tap()
-        sleep(2)
+        tab("Logs", "日志")
         shot("04-logs")
     }
 
