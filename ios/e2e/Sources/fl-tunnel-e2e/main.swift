@@ -2,18 +2,20 @@ import Darwin
 import FabricLinkKit
 import Foundation
 
-// Usage (as root): fl-tunnel-e2e <profile.ovpn> <creds.txt>
-// creds.txt: username and password on two lines. The profile should route a
-// test address (1.1.1.1) into the tunnel rather than redirect everything.
+// Usage (as root): fl-tunnel-e2e <profile.ovpn> <creds.txt> <target>
+// creds.txt: username and password on two lines. <target>: an IPv4 address
+// on the node's side that answers ping; the profile should route it into the
+// tunnel rather than redirect everything.
 // Prints PASS/FAIL lines; never prints credentials, and masks addresses.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let args = CommandLine.arguments
-guard args.count == 3, let profile = try? String(contentsOfFile: args[1], encoding: .utf8),
+guard args.count == 4, let profile = try? String(contentsOfFile: args[1], encoding: .utf8),
       let creds = try? String(contentsOfFile: args[2], encoding: .utf8) else {
-    print("usage: fl-tunnel-e2e <profile.ovpn> <creds.txt>")
+    print("usage: fl-tunnel-e2e <profile.ovpn> <creds.txt> <target>")
     exit(2)
 }
+let target = args[3]
 let lines = creds.components(separatedBy: .newlines)
 guard lines.count >= 2 else { print("creds.txt: username and password on two lines"); exit(2) }
 
@@ -46,8 +48,8 @@ func waitFor(_ timeout: TimeInterval, _ cond: () -> Bool) -> Bool {
     return cond()
 }
 func waitState(_ s: TunnelState, _ timeout: TimeInterval) -> Bool { waitFor(timeout) { sup.status.state == s } }
-func routedViaTunnel() -> Bool { sh("route -n get 1.1.1.1").out.contains("interface: \(utun.name)") }
-func tcp443() -> Bool { sh("nc -z -G 5 1.1.1.1 443").status == 0 }
+func routedViaTunnel() -> Bool { sh("route -n get \(target)").out.contains("interface: \(utun.name)") }
+func pings() -> Bool { sh("ping -c 3 -t 10 \(target)").status == 0 }
 func connect(password: String) {
     let req = ConnectRequest(profile: profile, username: lines[0], password: password, node: Node(id: "e2e", name: "e2e"))
     if let e = sup.connect(req, factory: { r, l in MacEngine(req: r, listener: l, utun: utun) }) {
@@ -59,14 +61,14 @@ func connect(password: String) {
 print("utun: \(utun.name)")
 connect(password: lines[1])
 check("connects", waitState(.connected, 90))
-check("1.1.1.1 routed through the tunnel", routedViaTunnel())
-check("TCP 443 through the tunnel", tcp443())
+check("target routed through the tunnel", routedViaTunnel())
+check("ping through the tunnel", pings())
 check("traffic counted", waitFor(5) { sup.status.rxBytes > 0 })
 
 seenLock.withLock { seen = [] }
 sup.networkChanged()
 check("network change: reconnects", waitFor(90) { seenLock.withLock { seen.contains(.reconnecting) } && sup.status.state == .connected })
-check("TCP 443 after reconnecting", tcp443())
+check("ping after reconnecting", pings())
 
 sup.disconnect()
 check("disconnects", waitState(.idle, 30) && sup.waitIdle(timeout: 30))

@@ -91,8 +91,9 @@ jobs:
           grep -E "Executed [0-9]+ tests" $RUNNER_TEMP/test.log | tail -1
 
       # The same OpenVPN3 wrapper and TunnelSupervisor as the extension, on a
-      # utun interface, against the test node (only 1.1.1.1 is routed into
-      # the tunnel). Shares the test account with the other end-to-end jobs:
+      # utun interface, against the test node (only SPIKE_TUNNEL_TARGET, an
+      # address on the node's side that answers ping, is routed into the
+      # tunnel; the node does not forward traffic to the internet). Shares the test account with the other end-to-end jobs:
       # do not run them at the same time.
       - name: Tunnel core end to end (macOS utun, test node)
         if: github.event_name != 'pull_request' && !inputs.screenshots
@@ -100,12 +101,13 @@ jobs:
           PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
           VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
           VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         run: |
           d=$RUNNER_TEMP/e2e; mkdir -p $d; umask 077
           printf '%s\n' "$PROFILE" | awk '$1=="remote"{print "::add-mask::" $2}'
           printf '%s\n' "$PROFILE" > $d/profile.ovpn
           printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > $d/creds.txt
-          ios/e2e/run.sh $d/profile.ovpn $d/creds.txt
+          ios/e2e/run.sh $d/profile.ovpn $d/creds.txt "$TARGET"
 
       - name: Simulator build (no warnings)
         run: |
