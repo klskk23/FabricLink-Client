@@ -70,6 +70,8 @@ public enum AppInfo {
     }
     public static var keychainGroup: String? { string("FLKeychainGroup") }
     public static var defaultServer: String? { string("FLDefaultServer") }
+    /// The ICP filing number (China mainland App Store), set at build time.
+    public static var icpNumber: String? { string("FLICPNumber") }
     public static var version: String { string("CFBundleShortVersionString") ?? "0.0.0" }
 }
 

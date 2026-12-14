@@ -159,6 +159,7 @@
 "settings_auto_connect" = "Connect automatically";
 "settings_connection" = "Connection";
 "settings_enterprise" = "Enterprise";
+"settings_icp" = "ICP filing";
 "settings_language" = "Language";
 "settings_language_value" = "English";
 "settings_sign_out" = "Sign out of enterprise";

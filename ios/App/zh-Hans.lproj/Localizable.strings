@@ -159,6 +159,7 @@
 "settings_auto_connect" = "自动连接";
 "settings_connection" = "连接";
 "settings_enterprise" = "企业号";
+"settings_icp" = "ICP 备案号";
 "settings_language" = "语言";
 "settings_language_value" = "简体中文";
 "settings_sign_out" = "注销企业号";

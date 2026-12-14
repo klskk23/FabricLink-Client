@@ -38,6 +38,12 @@ struct SettingsView: View {
                 }
                 Section(L("settings_about")) {
                     LabeledContent(L("settings_version"), value: AppInfo.version)
+                    // Required for the China mainland App Store; links to the MIIT filing site.
+                    if let icp = AppInfo.icpNumber, let u = URL(string: "https://beian.miit.gov.cn/") {
+                        Link(destination: u) { LabeledContent(L("settings_icp"), value: icp) }
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("icp")
+                    }
                 }
             }
             .navigationTitle(L("nav_settings"))

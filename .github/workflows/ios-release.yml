@@ -9,7 +9,7 @@
 # certificate and its key), IOS_PROFILE_APP_BASE64 and
 # IOS_PROFILE_TUNNEL_BASE64 (App Store profiles "FabricLink App Store" and
 # "FabricLink Tunnel App Store"), FABRICLINK_DEFAULT_SERVER (built-in client API
-# address), and the test node's SPIKE_* secrets used by ios.yml.
+# address), FABRICLINK_ICP_NUMBER (ICP filing number shown in Settings), and the test node's SPIKE_* secrets used by ios.yml.
 name: ios-release
 
 on:
@@ -90,6 +90,7 @@ jobs:
         env:
           FL_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           FL_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FL_ICP_NUMBER: ${{ secrets.FABRICLINK_ICP_NUMBER }}
           FL_BUILD_NUMBER: ${{ github.run_number }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -106,6 +107,7 @@ jobs:
       - name: Check the package
         env:
           FL_DEFAULT_SERVER: ${{ secrets.FABRICLINK_DEFAULT_SERVER }}
+          FL_ICP_NUMBER: ${{ secrets.FABRICLINK_ICP_NUMBER }}
           PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
           VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
         run: |
@@ -115,6 +117,7 @@ jobs:
           find $x -type f -print0 | xargs -0 strings -a > $RUNNER_TEMP/strings.txt
           app=$(ls -d $x/Payload/*.app)
           test "$(plutil -extract FLDefaultServer raw "$app/Info.plist")" = "$FL_DEFAULT_SERVER" || { echo "built-in server missing"; exit 1; }
+          test -n "$FL_ICP_NUMBER" && test "$(plutil -extract FLICPNumber raw "$app/Info.plist")" = "$FL_ICP_NUMBER" || { echo "ICP filing number missing"; exit 1; }
           bad=$RUNNER_TEMP/bad.txt; umask 077
           printf '%s\n' "$PROFILE" | awk '$1=="remote"{print $2}' > $bad
           printf '%s\n' "$VPN_PASSWORD" -FLUITest example.invalid >> $bad

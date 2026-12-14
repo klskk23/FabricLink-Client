@@ -11,6 +11,7 @@
 # Local settings come from ios/build.env (not committed):
 #   FL_TEAM_ID=...          Apple team for signing
 #   FL_DEFAULT_SERVER=...   built-in client API address (optional)
+#   FL_ICP_NUMBER=...       ICP filing number shown in Settings (optional; App Store builds)
 #   FL_BUILD_NUMBER=...     build number (CI: the run number; default 1)
 # Needs Xcode, XcodeGen (XCODEGEN, default xcodegen) and the
 # OpenVPN3 xcframework (ios/ovpn3/build.sh).
@@ -23,7 +24,7 @@ version=$(sed -nE 's/.*"version": *"([^"]+)".*/\1/p' "$here/../desktop/app/src-t
 "${XCODEGEN:-xcodegen}" generate --spec "$here/project.yml" --quiet
 common=(-project "$here/FabricLink.xcodeproj" -scheme FabricLink -derivedDataPath "$here/build/dd"
   MARKETING_VERSION="${version:-0.0.0}" CURRENT_PROJECT_VERSION="${FL_BUILD_NUMBER:-1}"
-  FL_DEFAULT_SERVER="${FL_DEFAULT_SERVER:-}")
+  FL_DEFAULT_SERVER="${FL_DEFAULT_SERVER:-}" FL_ICP_NUMBER="${FL_ICP_NUMBER:-}")
 case $mode in
   sim)
     xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \

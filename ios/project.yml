@@ -15,6 +15,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     FL_DEFAULT_SERVER: ""
+    FL_ICP_NUMBER: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
     # FLOpenVPN.xcframework has arm64 slices only (Apple silicon simulators).
@@ -62,6 +63,7 @@ targets:
         # declared per build in App Store Connect; YES without a compliance
         # code is rejected at upload (90592), NO would be untrue.
         FLDefaultServer: $(FL_DEFAULT_SERVER)
+        FLICPNumber: $(FL_ICP_NUMBER)
         FLKeychainGroup: $(AppIdentifierPrefix)com.fancywan.fabriclink.shared
     entitlements:
       path: App/FabricLink.entitlements
