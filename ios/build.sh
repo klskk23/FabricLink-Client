@@ -4,6 +4,8 @@
 #   ios/build.sh device    build signed for a device (Xcode automatic signing)
 #   ios/build.sh install   build for and install on the connected iPhone
 #   ios/build.sh uitest    UI tests on an iPhone simulator (app in UI test mode)
+#   ios/build.sh screenshots  App Store screenshots, iPhone 6.9" and iPad 13",
+#                          English and Chinese (ios/build/screenshots)
 #   ios/build.sh release   App Store archive and .ipa (ios/build/release)
 #   ios/build.sh upload    upload that archive to App Store Connect (TestFlight)
 # Local settings come from ios/build.env (not committed):
@@ -32,7 +34,48 @@ case $mode in
     sim=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
     [ -n "$sim" ] || { echo "no iPhone simulator" >&2; exit 1; }
     xcodebuild "${common[@]}" -destination "id=$sim" -configuration Debug \
-      CODE_SIGNING_ALLOWED=NO -resultBundlePath "$here/build/uitest-$(date +%s).xcresult" test -quiet
+      CODE_SIGNING_ALLOWED=NO -resultBundlePath "$here/build/uitest-$(date +%s).xcresult" \
+      -skip-testing:FabricLinkUITests/Screenshots test -quiet
+    ;;
+  screenshots)
+    # The largest iPhone Pro Max (6.9", 1320x2868) and iPad Pro 13" (2064x2752)
+    # simulators, with a clean status bar; files named <order>-<screen>.png.
+    out="$here/build/screenshots"
+    rm -rf "$out" && mkdir -p "$out"
+    xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \
+      CODE_SIGNING_ALLOWED=NO build-for-testing -quiet
+    for device in "iPhone [0-9]+ Pro Max" "iPad Pro 13-inch"; do
+      sim=$(xcrun simctl list devices available | grep -E "^ +$device " | tail -1 | awk -F '[()]' '{print $2}')
+      [ -n "$sim" ] || { echo "no simulator matching $device" >&2; exit 1; }
+      name=$(xcrun simctl list devices available | grep "$sim" | sed -E 's/^ +//; s/ \(.*//')
+      xcrun simctl boot "$sim" 2>/dev/null || true
+      xcrun simctl bootstatus "$sim" -b >/dev/null
+      xcrun simctl status_bar "$sim" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+        --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+      for lang in en zh-Hans; do
+        r="$out/$lang-$sim.xcresult"
+        TEST_RUNNER_FL_SHOT_LANG=$lang xcodebuild "${common[@]}" -destination "id=$sim" -configuration Debug \
+          CODE_SIGNING_ALLOWED=NO -resultBundlePath "$r" -only-testing:FabricLinkUITests/Screenshots test-without-building -quiet
+        dir="$out/$name/$lang"; mkdir -p "$dir"
+        xcrun xcresulttool export attachments --path "$r" --output-path "$dir"
+        # Rename the exported files after the attachment names given by the test.
+        python3 - "$dir" <<'PY'
+import json, os, re, sys
+d = sys.argv[1]
+for test in json.load(open(os.path.join(d, "manifest.json"))):
+    for a in test["attachments"]:
+        m = re.match(r"(\d\d-[a-z]+)", a["suggestedHumanReadableName"])
+        if m:
+            os.rename(os.path.join(d, a["exportedFileName"]), os.path.join(d, m[1] + ".png"))
+os.remove(os.path.join(d, "manifest.json"))
+PY
+        rm -rf "$r"
+      done
+      xcrun simctl shutdown "$sim" || true
+    done
+    find "$out" -name '*.png' | sort | while read -r f; do
+      echo "$f $(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}')"
+    done
     ;;
   release|upload)
     # App Store build: archive (Release), export the .ipa (release) or
@@ -112,5 +155,5 @@ PLIST
       xcrun devicectl device install app --device "$dev" "$here/build/dd/Build/Products/Debug-iphoneos/FabricLink.app"
     fi
     ;;
-  *) echo "usage: $0 sim|uitest|release|upload|device|install" >&2; exit 2 ;;
+  *) echo "usage: $0 sim|uitest|screenshots|release|upload|device|install" >&2; exit 2 ;;
 esac

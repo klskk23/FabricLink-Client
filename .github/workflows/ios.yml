@@ -10,6 +10,11 @@ on:
   pull_request:
     paths: [ios/**, .github/workflows/ios.yml]
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: App Store screenshots (skips the end-to-end test)
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -90,7 +95,7 @@ jobs:
       # the tunnel). Shares the test account with the other end-to-end jobs:
       # do not run them at the same time.
       - name: Tunnel core end to end (macOS utun, test node)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.screenshots
         env:
           PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
           VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
@@ -115,3 +120,17 @@ jobs:
             xcrun xcresulttool get test-results tests --path "$r" | grep -E '"name" : "(Failed|.*failed|.*Failed)' | head -20
             exit 1; }
           grep -E "TEST SUCCEEDED|Executed" $RUNNER_TEMP/uitest.log | tail -2 || true
+
+      - name: App Store screenshots
+        if: inputs.screenshots
+        run: |
+          ios/build.sh screenshots > $RUNNER_TEMP/shots.log 2>&1 || { grep -E "error|failed" $RUNNER_TEMP/shots.log | sort -u | head -40; exit 1; }
+          grep "\.png " $RUNNER_TEMP/shots.log
+
+      - name: Upload the screenshots
+        if: inputs.screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-screenshots
+          path: ios/build/screenshots
+          retention-days: 7

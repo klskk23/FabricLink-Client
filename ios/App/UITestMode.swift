@@ -70,11 +70,15 @@ enum UITestMode {
                 s.connectedAt = Int64(Date().timeIntervalSince1970 * 1000)
                 s.tunnelIp = "10.8.0.6"
                 self.status = s
+                var tick = 0.0
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     guard !Task.isCancelled else { return }
+                    // Uneven rates, so the traffic chart (and the App Store screenshots) look like real use.
+                    tick += 1
                     var t = self.status
-                    t.rxRate = 120_000; t.txRate = 30_000
+                    t.rxRate = Int64(900_000 + 700_000 * sin(tick / 2.3) + 300_000 * sin(tick / 0.9))
+                    t.txRate = Int64(160_000 + 120_000 * sin(tick / 1.7 + 1))
                     t.rxBytes += t.rxRate; t.txBytes += t.txRate
                     self.status = t
                 }
