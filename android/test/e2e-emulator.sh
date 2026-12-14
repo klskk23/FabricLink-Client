@@ -1,17 +1,19 @@
 #!/bin/bash
 # Emulator end-to-end test of the connection core against a real OpenVPN node.
 #
-#   e2e-emulator.sh <profile.ovpn> <credentials.txt>
+#   e2e-emulator.sh <profile.ovpn> <credentials.txt> <target>
 #
-# credentials.txt: line 1 username, line 2 password. Runs inside the Android build
+# credentials.txt: line 1 username, line 2 password. target: an IPv4 address on
+# the node's side that answers ping (the test node does not forward traffic to
+# the internet). Runs inside the Android build
 # image with /dev/kvm (an AVD named $AVD, default "spike", API 35 x86_64) and uses
 # the debug APK (debug-only E2eActivity). Unless FULL_TUNNEL=1, the server's
-# redirect-gateway is filtered and only 1.1.1.1 is routed into the tunnel so the
+# redirect-gateway is filtered and only the target is routed into the tunnel so the
 # emulator keeps its own connectivity. Output never contains addresses, host names
 # or credentials: IPv4 addresses are masked and core log lines are not printed.
 set -u
-[ $# -eq 2 ] || { echo "usage: $0 <profile.ovpn> <credentials.txt>" >&2; exit 2; }
-PROFILE=$1 CREDS=$2
+[ $# -eq 3 ] || { echo "usage: $0 <profile.ovpn> <credentials.txt> <target>" >&2; exit 2; }
+PROFILE=$1 CREDS=$2 TARGET=$3
 PKG=com.fancywan.fabriclink
 APK=${APK:-$(cd "$(dirname "$0")/.." && pwd)/app/build/outputs/apk/debug/app-debug.apk}
 AVD=${AVD:-spike}
@@ -27,8 +29,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Masks every IPv4 address except the public test target 1.1.1.1.
-mask() { sed -E 's/1\.1\.1\.1/@T@/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g; s/@T@/1.1.1.1/g'; }
+# Masks every IPv4 address.
+mask() { sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g'; }
 ok() { echo "PASS $*" | mask; }
 bad() {
   echo "FAIL $*" | mask; FAILS=$((FAILS + 1))
@@ -38,6 +40,7 @@ bad() {
 }
 check() { local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
 e2e_log() { adb logcat -d -v raw -s FLE2E:I | tr -d '\r'; }
+diag_log() { adb logcat -d -v raw -s FLDIAG:I | tr -d '\r'; }
 core_log() { adb logcat -d -v raw -s FLE2E-log:D | tr -d '\r'; }
 cmd() { adb shell am start -W -n $PKG/.debug.E2eActivity --es cmd "$@" | tr -d '\r' >"$WORK/am.out"; }
 wait_for() { # pattern timeout
@@ -71,7 +74,7 @@ APP_UID=$(adb shell pm list packages -U $PKG | tr -d '\r' | sed -nE 's/.*uid:([0
 # --- test material (app-private storage; the wrong password is derived here)
 cp "$PROFILE" "$WORK/profile.ovpn"
 if [ "${FULL_TUNNEL:-0}" != 1 ]; then
-  printf '\npull-filter ignore "redirect-gateway"\nroute 1.1.1.1 255.255.255.255\n' >>"$WORK/profile.ovpn"
+  printf '\npull-filter ignore "redirect-gateway"\nroute %s 255.255.255.255\n' "$TARGET" >>"$WORK/profile.ovpn"
 fi
 tr -d '\r' <"$CREDS" | sed -n 1,2p >"$WORK/creds.txt"
 { sed -n 1p "$WORK/creds.txt"; echo "$(sed -n 2p "$WORK/creds.txt")-wrong"; } >"$WORK/creds-bad.txt"
@@ -121,18 +124,19 @@ STATUS_IP=$(echo "$STATE_LINE" | field ip)
 TUN_IP=$(tun_addr)
 echo "tun address: ${TUN_IP:-none}" | mask
 check "tun interface has the pushed address" test -n "$TUN_IP" -a "$TUN_IP" = "$STATUS_IP"
-ROUTE=$(adb shell ip route get 1.1.1.1 uid "$APP_UID" | tr -d '\r' | head -1)
+ROUTE=$(adb shell ip route get "$TARGET" uid "$APP_UID" | tr -d '\r' | head -1)
 echo "route: $ROUTE" | mask
-check "1.1.1.1 routed via tun" grep -qE "dev tun[0-9]+" <<<"$ROUTE"
-cmd probe --es host 1.1.1.1 --ei port 443
-wait_for "PROBE tcp 1.1.1.1:443" 15
-PROBE=$(e2e_log | grep -E "^PROBE tcp 1.1.1.1:443" | tail -1)
-echo "$PROBE" | mask
-check "app TCP 1.1.1.1:443 from the tunnel address" test "$PROBE" = "PROBE tcp 1.1.1.1:443 OK local=$TUN_IP"
-PING=$(adb shell ping -c 3 -W 3 1.1.1.1 | tr -d '\r' | grep -oE '[0-9]+% packet loss')
-echo "shell ping 1.1.1.1: $PING"
-check "shell ping 1.1.1.1 answered" test -n "$PING" -a "$PING" != "100% packet loss"
-adb shell ping -c 40 -i 0.2 -s 1400 -q 1.1.1.1 >/dev/null 2>&1
+check "target routed via tun" grep -qE "dev tun[0-9]+" <<<"$ROUTE"
+# The app's own ping (diagnostics engine, app uid) goes through the tunnel and is answered.
+cmd ping --es target "$TARGET" --ei count 3
+for _ in $(seq 1 20); do diag_log | grep -qE "^DIAG_(DONE|ERROR)" && break; sleep 1; done
+diag_log | grep -E "^(PING_START|PING_REPLY|DIAG_ERROR)" | mask
+check "app ping goes through the tunnel" grep -qE "^PING_START .*path=tunnel/" <<<"$(diag_log)"
+check "app ping answered" grep -qE "^PING_REPLY .*status=REPLY" <<<"$(diag_log)"
+PING=$(adb shell ping -c 3 -W 3 "$TARGET" | tr -d '\r' | grep -oE '[0-9]+% packet loss')
+echo "shell ping target: $PING"
+check "shell ping target answered" test -n "$PING" -a "$PING" != "100% packet loss"
+adb shell ping -c 40 -i 0.2 -s 1400 -q "$TARGET" >/dev/null 2>&1
 sleep 2
 cmd status
 wait_for "^STATUS" 10
