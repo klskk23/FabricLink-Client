@@ -126,7 +126,7 @@ jobs:
       - name: App Store screenshots
         if: inputs.screenshots
         run: |
-          ios/build.sh screenshots > $RUNNER_TEMP/shots.log 2>&1 || { grep -E "error|failed" $RUNNER_TEMP/shots.log | sort -u | head -40; exit 1; }
+          ios/build.sh screenshots > $RUNNER_TEMP/shots.log 2>&1 || { grep -v IDELaunchParametersSnapshot $RUNNER_TEMP/shots.log | tail -40; exit 1; }
           grep "\.png " $RUNNER_TEMP/shots.log
 
       - name: Upload the screenshots
