@@ -49,7 +49,7 @@ case $mode in
     xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -configuration Debug \
       CODE_SIGNING_ALLOWED=NO build-for-testing -quiet
     for device in "iPhone [0-9]+ Pro" "iPhone [0-9]+ Pro Max" "iPad Pro 13-inch"; do
-      sim=$(xcrun simctl list devices available | grep -E "^ +$device " | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
+      sim=$(xcrun simctl list devices available | grep -E "^ +$device \(" | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
       [ -n "$sim" ] || { echo "no simulator matching $device" >&2; exit 1; }
       name=$(xcrun simctl list devices available | grep "$sim" | sed -E 's/^ +//; s/ \([0-9A-F-]{36}\).*//')
       xcrun simctl boot "$sim" 2>/dev/null || true
