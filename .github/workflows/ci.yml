@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, m4, m5]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
   # get no secrets. The profile and credentials are written to files and never
   # printed; the node address is masked in the log.
   linux-integration:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     needs: service
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -159,7 +160,7 @@ jobs:
   # from forks get no secrets); the profile and credentials are written to
   # files and never printed, the node address is masked.
   android-e2e:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -189,10 +190,13 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           APK: ${{ github.workspace }}/apk/app-debug.apk
+          # An address on the node's side that answers ping (the test node does
+          # not forward traffic to the internet).
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics
-          script: bash android/test/e2e-emulator.sh "$RUNNER_TEMP/fl/profile.ovpn" "$RUNNER_TEMP/fl/creds.txt"
+          script: bash android/test/e2e-emulator.sh "$RUNNER_TEMP/fl/profile.ovpn" "$RUNNER_TEMP/fl/creds.txt" "$TARGET"

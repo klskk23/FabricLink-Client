@@ -167,14 +167,19 @@ jobs:
           PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
           VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
           VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         run: |
           d=$RUNNER_TEMP/fl; mkdir -p $d
           printf '%s\n' "$PROFILE" | awk '$1=="remote"{print "::add-mask::" $2}'
-          # Keep the runner's own connection out of the tunnel; route one test address through it.
-          printf '%s\npull-filter ignore "redirect-gateway"\npull-filter ignore "block-outside-dns"\nroute 1.1.1.1 255.255.255.255\n' "$PROFILE" > $d/profile.ovpn
+          # Keep the runner's own connection out of the tunnel; route 1.1.1.1 and
+          # the target (an address on the node's side that answers ping; the
+          # node does not forward traffic to the internet) through it.
+          printf '%s\npull-filter ignore "redirect-gateway"\npull-filter ignore "block-outside-dns"\nroute 1.1.1.1 255.255.255.255\nroute %s 255.255.255.255\n' "$PROFILE" "$TARGET" > $d/profile.ovpn
           printf '%s\n%s\n' "$VPN_USER" "$VPN_PASSWORD" > $d/creds.txt
 
       - name: Connect through the installed service
+        env:
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         run: |
           d=$RUNNER_TEMP/fl
           dns() { scutil --dns | awk '/^resolver #1/{f=1} f&&/nameserver/{print} /^resolver #2/{exit}'; }
@@ -185,7 +190,8 @@ jobs:
           st=$($FL/flctl status)
           echo "$st" | python3 -c 'import json,sys; s=json.load(sys.stdin); print("state=%s driver=%s interface=%s" % (s["state"], s.get("driver"), s.get("interface")))'
           route -n get 1.1.1.1 | grep -q 'interface: utun' || { echo "1.1.1.1 not via utun"; exit 1; }
-          nc -z -G 5 1.1.1.1 443 || { echo "no TCP 443 through the tunnel"; exit 1; }
+          route -n get "$TARGET" | grep -q 'interface: utun' || { echo "target not via utun"; exit 1; }
+          ping -c 3 -t 10 "$TARGET" >/dev/null || { echo "no ping through the tunnel"; exit 1; }
           # The servers push no IPv6: IPv6 goes into the tunnel and is refused there.
           route -n get -inet6 2606:4700:4700::1111 | grep -q 'interface: utun' || { echo "IPv6 not routed into the tunnel"; exit 1; }
           nc -6 -z -G 3 2606:4700:4700::1111 443 2>&1 | head -2 || true

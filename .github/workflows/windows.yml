@@ -157,15 +157,20 @@ jobs:
           PROFILE: ${{ secrets.SPIKE_OVPN_PROFILE }}
           VPN_USER: ${{ secrets.SPIKE_VPN_USER }}
           VPN_PASSWORD: ${{ secrets.SPIKE_VPN_PASSWORD }}
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         run: |
           $d = Join-Path $env:RUNNER_TEMP fl; New-Item -ItemType Directory -Force $d | Out-Null
           foreach ($l in ($env:PROFILE -split "`n")) { if ($l -match '^\s*remote\s+(\S+)') { "::add-mask::$($Matches[1])" } }
-          # Keep the runner's own connection out of the tunnel; route one test address through it.
-          $suffix = "pull-filter ignore `"redirect-gateway`"`npull-filter ignore `"block-outside-dns`"`nroute 1.1.1.1 255.255.255.255`n"
+          # Keep the runner's own connection out of the tunnel; route 1.1.1.1 and
+          # the target (an address on the node's side that answers ping; the
+          # node does not forward traffic to the internet) through it.
+          $suffix = "pull-filter ignore `"redirect-gateway`"`npull-filter ignore `"block-outside-dns`"`nroute 1.1.1.1 255.255.255.255`nroute $env:TARGET 255.255.255.255`n"
           [IO.File]::WriteAllText("$d\profile.ovpn", $env:PROFILE + "`n" + $suffix)
           [IO.File]::WriteAllText("$d\creds.txt", "$env:VPN_USER`n$env:VPN_PASSWORD`n")
 
       - name: Connect through the installed service
+        env:
+          TARGET: ${{ secrets.SPIKE_TUNNEL_TARGET }}
         run: |
           $fl = Join-Path $env:INSTDIR flctl.exe
           $d = Join-Path $env:RUNNER_TEMP fl
@@ -178,7 +183,9 @@ jobs:
           $route = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1
           "route to 1.1.1.1 via interface $($route.InterfaceAlias)"
           if ($route.InterfaceAlias -notmatch 'OpenVPN') { throw "1.1.1.1 is not routed through the tunnel" }
-          if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) { throw "no TCP 443 through the tunnel" }
+          $rt = Find-NetRoute -RemoteIPAddress $env:TARGET | Select-Object -First 1
+          if ($rt.InterfaceAlias -notmatch 'OpenVPN') { throw "the target is not routed through the tunnel" }
+          if (-not (Test-Connection $env:TARGET -Count 3 -TimeoutSeconds 3 -Quiet)) { throw "no ping through the tunnel" }
           # The servers push no IPv6: IPv6 goes into the tunnel and is refused there.
           $r6 = Find-NetRoute -RemoteIPAddress 2606:4700:4700::1111 -ErrorAction SilentlyContinue | Select-Object -First 1
           "IPv6 route via interface $($r6.InterfaceAlias)"
