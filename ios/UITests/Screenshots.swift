@@ -30,8 +30,8 @@ final class Screenshots: XCTestCase {
         password.typeText("secret")
         app.buttons["onboarding-finish"].tap()
 
-        XCTAssertTrue(app.buttons["node-hk"].waitForExistence(timeout: 10))
-        app.buttons["node-hk"].tap()
+        XCTAssertTrue(app.buttons["node-hq"].waitForExistence(timeout: 10))
+        app.buttons["node-hq"].tap()
         app.buttons["primary-action"].tap()
         // Connected, with the traffic chart filled for a while.
         sleep(25)

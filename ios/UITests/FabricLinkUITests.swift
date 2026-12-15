@@ -29,7 +29,7 @@ final class FabricLinkUITests: XCTestCase {
         password.tap()
         password.typeText("secret")
         app.buttons["onboarding-finish"].tap()
-        XCTAssertTrue(app.buttons["node-hk"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["node-hq"].waitForExistence(timeout: 10))
     }
 
     private func status(_ text: String, timeout: TimeInterval = 10) -> Bool {
@@ -49,8 +49,8 @@ final class FabricLinkUITests: XCTestCase {
 
     func testOnboardConnectDisconnect() {
         onboard()
-        XCTAssertTrue(app.buttons["node-sg"].exists)
-        app.buttons["node-sg"].tap()
+        XCTAssertTrue(app.buttons["node-branch"].exists)
+        app.buttons["node-branch"].tap()
         let action = app.buttons["primary-action"]
         XCTAssertEqual(action.label, "Connect")
         action.tap()
@@ -84,7 +84,7 @@ final class FabricLinkUITests: XCTestCase {
         for tab in ["Diagnostics", "Logs", "Settings", "Connection"] {
             app.tabBars.buttons[tab].tap()
         }
-        XCTAssertTrue(app.buttons["node-hk"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["node-hq"].waitForExistence(timeout: 10))
     }
 }
 

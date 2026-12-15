@@ -20,14 +20,18 @@ enum UITestMode {
                         defaultServer: "https://api.example.invalid", otherDevice: { _, _ in nil })
     }
 
-    /// Enterprise DEMO with two nodes; any other code is not found.
+    /// Enterprise DEMO with two nodes named after a made-up company (in the
+    /// App Store screenshots, so not place names); any other code is not found.
     private final class FakeAPI: ProfilesAPI {
         private func node(_ id: String, _ name: String) -> ProfileNode {
             ProfileNode(id: id, name: name, type: "openvpn", config: "client\nremote \(id).example.invalid 1194\n", updatedAt: "t")
         }
         private func answer(_ ent: String) throws -> Profiles {
             guard ent == "DEMO" else { throw AppError("enterprise_not_found", "enterprise \(ent) not found") }
-            return Profiles(enterprise: ent, nodes: [node("hk", "Hong Kong"), node("sg", "Singapore")], migrationBaseURL: nil, telemetry: false)
+            let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false
+            let nodes = zh ? [node("hq", "示例科技 总部"), node("branch", "示例科技 分公司")]
+                : [node("hq", "Example Corp HQ"), node("branch", "Example Corp Branch")]
+            return Profiles(enterprise: ent, nodes: nodes, migrationBaseURL: nil, telemetry: false)
         }
         func fetchProfiles(base: String, enterprise: String) async throws -> Profiles { try answer(enterprise) }
         func fetchWithFallback(base: String, previous: String?, enterprise: String) async throws -> Profiles { try answer(enterprise) }
