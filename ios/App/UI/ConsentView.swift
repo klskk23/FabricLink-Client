@@ -4,7 +4,7 @@ import SwiftUI
 /// Privacy notice shown once before first use (App Review 5.4; PIPL), in every
 /// region. Raising `version` (the policy's effective date) shows it again.
 enum PrivacyConsent {
-    static let version = "2026-12-15"
+    static let version = "2026-12-16"
     static let key = "privacyConsent"
 
     /// The policy page on the built-in server, in the app's language.
@@ -31,7 +31,7 @@ struct ConsentView: View {
                     item("person.crop.circle", L("consent_account"))
                     item("iphone", L("consent_device"))
                     item("point.3.connected.trianglepath.dotted", L("consent_connection"))
-                    item("server.rack", L("consent_vpn_logs"))
+                    item("server.rack", L("consent_node_logs"))
                     item("hand.raised", L("consent_not_collected"))
                     if let url = PrivacyConsent.policyURL {
                         Link(L("consent_policy"), destination: url).accessibilityIdentifier("consent-policy")
