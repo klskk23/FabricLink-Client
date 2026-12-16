@@ -10,9 +10,10 @@
 "consent_connection" = "连接：节点、开始和结束时间、IP 地址、每分钟流量，供企业管理员查看使用情况、排查问题。";
 "consent_device" = "设备：设备名称、设备标识（经单向哈希处理）、系统和 App 版本，用于设备管理，以及同一账号在其他设备连接时提示你。";
 "consent_intro" = "使用 FabricLink 时，App 会把以下信息发送到 FabricLink 服务器：";
-"consent_not_collected" = "不记录你通过 VPN 访问的网站、应用和通信内容；信息不用于广告，不出售，不提供给第三方。";
+"consent_not_collected" = "不记录你通过 VPN 传输的通信内容；信息不用于广告，不出售，不提供给第三方。";
 "consent_policy" = "隐私政策";
 "consent_title" = "隐私说明";
+"consent_vpn_logs" = "VPN 节点（由我们运营）：用户名、来源 IP 地址、连接时间和流量；企业开启后还记录 DNS 查询和连接目标。保存 6 个月，用于安全合规和排查问题。";
 "details" = "详情";
 "dx_copied" = "已复制诊断结果";
 "dx_copy" = "复制结果";

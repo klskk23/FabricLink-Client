@@ -10,9 +10,10 @@
 "consent_connection" = "Connections: node, start and end time, IP addresses, and traffic per minute, for your enterprise’s administrators to see usage and troubleshoot.";
 "consent_device" = "Device: name, a hashed device identifier, system and app versions, to manage devices and to tell you when your account is connected on another device.";
 "consent_intro" = "When you use FabricLink, the app sends the following to the FabricLink server:";
-"consent_not_collected" = "The sites, apps and content you reach through the VPN are not recorded. Nothing is used for advertising, sold, or shared with third parties.";
+"consent_not_collected" = "The content of your communications through the VPN is not recorded. Nothing is used for advertising, sold, or shared with third parties.";
 "consent_policy" = "Privacy Policy";
 "consent_title" = "Privacy";
+"consent_vpn_logs" = "VPN nodes (operated by us): username, source IP address, connection times and traffic; DNS queries and connection destinations only if your enterprise turns them on. Kept for 6 months, for security compliance and troubleshooting.";
 "details" = "Details";
 "dx_copied" = "Result copied";
 "dx_copy" = "Copy result";
