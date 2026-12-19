@@ -31,8 +31,11 @@ func TestMain(m *testing.M) {
 // fake scenario control, set per test through the environment:
 //
 //	FAKE_DIR       records args-<n>.json per launch
-//	FAKE_SCENARIO  ok | compress | compress-notap | crash-once | options | hang
-//	               (compress-notap: without DCO, no TAP adapter until FAKE_DIR/tap exists)
+//	FAKE_SCENARIO  ok | compress | compress-notap | crash-once | options | hang |
+//	               ipv6-off-windows | ipv6-off-linux | ipv6-off-macos | netsh-ipv4
+//	               (compress-notap: without DCO, no TAP adapter until FAKE_DIR/tap exists;
+//	               ipv6-off-*: the IPv6 address cannot be set while --ifconfig-ipv6 is given;
+//	               netsh-ipv4: setting the IPv4 address fails on the first launch)
 const (
 	fakeUser = "alice"
 	fakePass = `pa"ss\word`
@@ -155,6 +158,10 @@ func fakeOpenVPN() int {
 				fmt.Println("Exiting due to fatal error")
 				return 1
 			}
+			if fatal := fakeAddressFailure(scenario, n, strings.Contains(args, "--ifconfig-ipv6")); fatal != "" {
+				fmt.Print(fatal)
+				return 1
+			}
 			fmt.Println("TUN/TAP device tun9 opened")
 			w(">STATE:2,CONNECTED,SUCCESS,10.8.0.6,203.0.113.1,1194,,")
 			if (scenario == "restart-once" && !restarted) || (scenario == "restart-retry" && restarts < 2) {
@@ -195,4 +202,23 @@ func fakeOpenVPN() int {
 		}
 	}
 	return 0
+}
+
+// fakeAddressFailure is OpenVPN's output, as each platform prints it, when it
+// cannot set the tunnel interface's address.
+func fakeAddressFailure(scenario string, n int, ipv6Args bool) string {
+	const netsh = `NETSH: C:\WINDOWS\system32\netsh.exe `
+	v4 := netsh + "interface ip set address 7 static 10.8.0.6 255.255.255.0 store=active\n"
+	switch {
+	case scenario == "ipv6-off-windows" && ipv6Args:
+		v6 := netsh + "interface ipv6 set address 7 fd3c:1e5a:9b47::2/128 store=active\nERROR: command failed: returned error code 1\n"
+		return v4 + strings.Repeat(v6, 4) + "NETSH: command failed\nExiting due to fatal error\n"
+	case scenario == "ipv6-off-linux" && ipv6Args:
+		return "net_addr_v6_add: fd3c:1e5a:9b47::2/64 dev tun9\nsitnl_send: rtnl: generic error (-13): Permission denied\nLinux can't add IPv6 to interface tun9\nExiting due to fatal error\n"
+	case scenario == "ipv6-off-macos" && ipv6Args:
+		return "/sbin/ifconfig utun9 inet6 fd3c:1e5a:9b47::2/64 mtu 1500 up\nifconfig: ioctl (SIOCAIFADDR_IN6): Operation not permitted\ngeneric BSD ifconfig inet6 failed: external program exited with error status: 1\nExiting due to fatal error\n"
+	case scenario == "netsh-ipv4" && n == 1:
+		return netsh + "interface ipv6 set address 7 fd3c:1e5a:9b47::2/128 store=active\n" + v4 + "ERROR: command failed: returned error code 1\nNETSH: command failed\nExiting due to fatal error\n"
+	}
+	return ""
 }

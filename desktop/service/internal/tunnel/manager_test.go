@@ -120,6 +120,50 @@ func TestIPv6Blocked(t *testing.T) {
 	}
 }
 
+// When OpenVPN cannot put the IPv6 placeholder address on the tunnel interface
+// (IPv6 turned off on that interface alone), the service connects again
+// without blocking IPv6, and later sessions start that way.
+func TestIPv6AddressFailureRetriesWithoutIPv6(t *testing.T) {
+	saved := ipv6Enabled
+	ipv6Enabled = func() bool { return true }
+	defer func() { ipv6Enabled = saved }()
+	for _, platform := range []string{"windows", "linux", "macos"} {
+		t.Run(platform, func(t *testing.T) {
+			m, dir := newTestManager(t, "ipv6-off-"+platform)
+			connect(t, m, fakePass)
+			waitState(t, m, Connected, nil)
+			l := launches(t, dir)
+			if len(l) != 2 || !slices.Contains(l[0], "--ifconfig-ipv6") || slices.Contains(l[1], "--ifconfig-ipv6") {
+				t.Fatalf("launches: %v", l)
+			}
+			if _, err := m.Disconnect(alice, false); err != nil {
+				t.Fatal(err)
+			}
+			waitState(t, m, Idle, nil)
+			connect(t, m, fakePass)
+			waitState(t, m, Connected, nil)
+			if l := launches(t, dir); len(l) != 3 || slices.Contains(l[2], "--ifconfig-ipv6") {
+				t.Fatalf("launches: %v", l)
+			}
+		})
+	}
+}
+
+// A failed IPv4 netsh command after an IPv6 one is an ordinary failure: the
+// IPv6 options stay.
+func TestNetshIPv4FailureKeepsIPv6Blocked(t *testing.T) {
+	saved := ipv6Enabled
+	ipv6Enabled = func() bool { return true }
+	defer func() { ipv6Enabled = saved }()
+	m, dir := newTestManager(t, "netsh-ipv4")
+	connect(t, m, fakePass)
+	waitState(t, m, Connected, nil)
+	l := launches(t, dir)
+	if len(l) != 2 || !slices.Contains(l[1], "--ifconfig-ipv6") {
+		t.Fatalf("launches: %v", l)
+	}
+}
+
 func TestConnectDisconnect(t *testing.T) {
 	m, dir := newTestManager(t, "ok")
 	connect(t, m, fakePass)

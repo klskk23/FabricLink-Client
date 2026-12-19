@@ -109,8 +109,12 @@ type Manager struct {
 	sess  *session
 	subs  map[chan struct{}]struct{}
 	noDCO map[[32]byte]bool
-	seq   int64
-	info  Info // pushed options of the current session
+	// noIPv6: OpenVPN could not set the IPv6 placeholder address on this
+	// host, so later sessions start without ipv6BlockArgs (until the service
+	// restarts).
+	noIPv6 bool
+	seq    int64
+	info   Info // pushed options of the current session
 }
 
 type session struct {
@@ -119,6 +123,7 @@ type session struct {
 	profile    string
 	user, pass string
 	noDCO      bool
+	noIPv6     bool
 	tapCreated bool
 	stop       chan struct{}
 	stopOnce   sync.Once
@@ -247,8 +252,8 @@ func (m *Manager) Connect(owner Owner, req ConnectRequest) (Status, error) {
 		}
 	}
 	s := &session{owner: owner, node: req.Node, profile: req.Profile, user: req.Username, pass: req.Password,
-		noDCO: m.noDCO[sha256.Sum256([]byte(req.Profile))],
-		stop:  make(chan struct{}), done: make(chan struct{})}
+		noDCO: m.noDCO[sha256.Sum256([]byte(req.Profile))], noIPv6: m.noIPv6,
+		stop: make(chan struct{}), done: make(chan struct{})}
 	m.sess = s
 	m.info = Info{}
 	o, n := owner, req.Node
@@ -325,6 +330,15 @@ func (m *Manager) run(s *session) {
 			m.noDCO[sha256.Sum256([]byte(s.profile))] = true
 			m.mu.Unlock()
 			m.logf("server pushes compression settings that DCO cannot handle; retrying without DCO")
+			continue
+		case o.ipv6Failed && !s.noIPv6:
+			// IPv6 is off on the tunnel interface, so IPv6 cannot be routed
+			// there to be blocked; connecting matters more.
+			s.noIPv6 = true
+			m.mu.Lock()
+			m.noIPv6 = true
+			m.mu.Unlock()
+			m.logf("cannot set an IPv6 address on the tunnel interface; retrying without blocking IPv6")
 			continue
 		case o.noTAP && !s.tapCreated:
 			// Once per session: a second miss means the new adapter is not

@@ -198,6 +198,32 @@ jobs:
           if ($r6.InterfaceAlias -match 'OpenVPN') { throw "IPv6 tunnel route left behind" }
           if (Get-Process openvpn -ErrorAction SilentlyContinue) { throw "openvpn still running" }
 
+      - name: Connect with IPv6 unbound from the OpenVPN adapters
+        run: |
+          $fl = Join-Path $env:INSTDIR flctl.exe
+          $d = Join-Path $env:RUNNER_TEMP fl
+          # IPv6 turned off on the VPN adapters alone: OpenVPN cannot set the
+          # IPv6 placeholder address, so the service connects without it.
+          $ads = Get-NetAdapter -IncludeHidden | Where-Object InterfaceDescription -match 'TAP-Windows|Data Channel Offload'
+          $ads | ForEach-Object { Disable-NetAdapterBinding -Name $_.Name -ComponentID ms_tcpip6 -IncludeHidden }
+          $ads | ForEach-Object { Get-NetAdapterBinding -Name $_.Name -ComponentID ms_tcpip6 -IncludeHidden } |
+            Format-Table Name, Enabled -AutoSize | Out-String
+          try {
+            & $fl connect "$d\profile.ovpn" "$d\creds.txt" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "connect failed ($LASTEXITCODE)" }
+            & $fl wait connected 120 | Out-Null
+            if ($LASTEXITCODE -ne 0) { & $fl logs | Select-Object -Last 40; throw "not connected ($LASTEXITCODE)" }
+            $logs = & $fl logs
+            $logs -match 'interface ipv6 set address|NETSH: command failed|without blocking IPv6' | Select-Object -First 4
+            if (-not ($logs -match 'without blocking IPv6')) { throw "no retry without the IPv6 address" }
+            if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) { throw "no TCP 443 through the tunnel" }
+            & $fl disconnect | Out-Null
+            & $fl wait idle 60 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "did not disconnect" }
+          } finally {
+            $ads | ForEach-Object { Enable-NetAdapterBinding -Name $_.Name -ComponentID ms_tcpip6 -IncludeHidden }
+          }
+
       - name: The app starts
         run: |
           $p = Start-Process $env:APP -PassThru

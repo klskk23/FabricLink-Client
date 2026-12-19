@@ -29,6 +29,17 @@ const compressionRejected = "server pushed compression settings that are not all
 // which the FabricLink service does not use.
 const tapUnavailable = "All tap-windows6 adapters on this system are currently in use or disabled"
 
+// ipv6AddressFailed reports OpenVPN's fatal error when it cannot put the IPv6
+// placeholder address (ipv6BlockArgs) on the tunnel interface, which happens
+// when IPv6 is turned off on that interface alone (e.g. unbound from the
+// Windows adapter) and hostIPv6Enabled cannot tell. lastNetshIPv6 says
+// whether the last netsh command OpenVPN ran set an IPv6 address.
+func ipv6AddressFailed(line string, lastNetshIPv6 bool) bool {
+	return strings.Contains(line, "NETSH: command failed") && lastNetshIPv6 || // Windows
+		strings.Contains(line, "can't add IPv6 to interface") || // Linux
+		strings.Contains(line, "ifconfig inet6 failed") // macOS
+}
+
 var (
 	devBracket = regexp.MustCompile(`device \[([^\]]+)\] opened`)                  // Windows TAP / DCO
 	devPlain   = regexp.MustCompile(`(?:TUN/TAP device|Opened utun device) (\S+)`) // Linux / macOS
@@ -40,6 +51,7 @@ type outcome struct {
 	authFailed      bool
 	compression     bool
 	noTAP           bool
+	ipv6Failed      bool
 	unsupportedAuth string
 	optionsError    string
 	startErr        error
@@ -84,7 +96,7 @@ func (m *Manager) launch(s *session) (o outcome) {
 	args = append(args, "--auth-retry", "none", "--auth-user-pass",
 		"--management-query-passwords", "--management-hold", "--suppress-timestamps")
 	args = append(args, ep.args...)
-	if ipv6Enabled() {
+	if ipv6Enabled() && !s.noIPv6 {
 		args = append(args, ipv6BlockArgs...)
 	}
 	if s.noDCO {
@@ -140,11 +152,17 @@ func (m *Manager) launch(s *session) (o outcome) {
 	go func() {
 		sc := bufio.NewScanner(p.out)
 		sc.Buffer(make([]byte, 16<<10), 1<<20)
+		lastNetshIPv6 := false
 		for sc.Scan() {
 			line := sc.Text()
 			m.cfg.Log.Add(line)
+			if strings.HasPrefix(line, "NETSH: ") && strings.Contains(line, "netsh.exe") {
+				lastNetshIPv6 = strings.Contains(line, " interface ipv6 ")
+			}
 			mu.Lock()
 			switch {
+			case ipv6AddressFailed(line, lastNetshIPv6):
+				o.ipv6Failed = true
 			case strings.Contains(line, compressionRejected):
 				o.compression = true
 				stopLocal()
